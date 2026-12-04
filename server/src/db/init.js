@@ -1,0 +1,78 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { pool } from '../db.js'
+import { hashSecret } from '../utils/helpers.js'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+export const DEFAULT_GAMES = [
+  { slug: 'babifoot', name: 'BABIFOOT', icon: 'foosball', game_mode: 'duo', description: 'Le grand classique du baby-foot : réflexes, précision et ambiance garantie.' },
+  { slug: 'call-of-duty', name: 'CALL OF DUTY', icon: 'target', game_mode: 'teams', description: 'Affrontements FPS intenses. Seuls les meilleurs tireurs survivront.' },
+  { slug: 'racing', name: 'NFS / BLUR', icon: 'car', description: 'Course automobile à toute vitesse. Le jeu définitif sera annoncé par l’organisation.' },
+  { slug: 'tekken', name: 'TEKKEN', icon: 'fist', description: 'Combats en un contre un. Combos, garde et sang-froid.' },
+  { slug: 'ludo', name: 'LUDO', icon: 'dice', description: 'Le jeu de plateau qui fait vibrer les bureaux. Stratégie et un peu de chance.' },
+  { slug: 'awale', name: 'AWALÉ', icon: 'seeds', description: 'Le jeu de semailles africain : calcul, anticipation et tradition.' },
+  { slug: 'scrabble', name: 'SCRABBLE', icon: 'letter', description: 'Le jeu de lettres mythique : vocabulaire, stratégie et placements millimétrés sur la grille.' },
+  { slug: 'cartes', name: '8 AMÉRICAIN', icon: 'cards', description: 'Le célèbre jeu de cartes : défaussez-vous le premier en enchaînant couleurs et symboles, attention aux cartes spéciales !' },
+  { slug: 'dames', name: 'JEU DE DAMES', icon: 'chess', description: 'Le jeu de dames classique : tactique, prises en chaîne et promotion en dame sur le damier.' },
+  { slug: 'pes', name: 'PES', icon: 'ball', description: 'Football virtuel en tournoi individuel. Qui sera le roi du terrain ?' }
+]
+
+export const GAME_MODE_LABELS = {
+  solo: 'Élimination directe jusqu’au vainqueur',
+  duo: 'Élimination directe jusqu’au vainqueur — par équipe de 2',
+  teams: 'Élimination directe jusqu’au vainqueur — par équipes formées après la partie de dispatching'
+}
+
+export const DEFAULT_SETTINGS = {
+  event_title: 'Festivités DSD 2026',
+  event_tagline: 'Place à la compétition !',
+  event_intro: 'Participez aux festivités de fin d’année du service DSD : jeux, concours, défis et bonne humeur. Inscrivez-vous à une ou plusieurs disciplines et affrontez vos collègues jusqu’à la grande finale.',
+  final_date: '2026-12-30',
+  final_location: '',
+  registration_deadline: '2026-12-14T23:59:00.000Z',
+  registrations_closed: 'false',
+  competition_start: '2026-12-17T08:00:00.000Z',
+  draw_publication_date: '2026-12-15T09:00:00.000Z',
+  racing_choice: '',
+  smtp_host: '',
+  smtp_port: '587',
+  smtp_user: '',
+  smtp_pass: '',
+  smtp_from: 'DSD 2026 <no-reply@gs2e.ci>',
+  smtp_enabled: 'false',
+  resend_api_key: '',
+  resend_from: 'DSD GAME 2026 <no-reply@jaguarsunsa.com>'
+}
+
+export async function initDb() {
+  await pool.query(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'))
+
+  for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
+    await pool.query('INSERT INTO settings(key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING', [key, value])
+  }
+
+  for (const [index, game] of DEFAULT_GAMES.entries()) {
+    const { rows } = await pool.query(
+      `INSERT INTO games(slug, name, description, icon, sort_order, game_mode) VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (slug) DO NOTHING RETURNING id`,
+      [game.slug, game.name, game.description, game.icon, index + 1, game.game_mode || 'solo']
+    )
+    if (rows[0]) {
+      await pool.query(
+        `INSERT INTO rewards(game_id, rank, label) VALUES ($1, 1, 'Récompense définie par l’organisation'), ($1, 2, 'Récompense définie par l’organisation')
+         ON CONFLICT DO NOTHING`,
+        [rows[0].id]
+      )
+    }
+  }
+
+  const { rows } = await pool.query('SELECT COUNT(*)::int AS count FROM admin_users')
+  if (rows[0].count === 0) {
+    const username = process.env.ADMIN_USERNAME || 'admin'
+    const password = process.env.ADMIN_PASSWORD || 'DSD2026!admin'
+    await pool.query('INSERT INTO admin_users(username, password_hash) VALUES ($1, $2)', [username, await hashSecret(password)])
+    console.log(`[init] Compte administrateur créé : ${username} (mot de passe défini par ADMIN_PASSWORD ou valeur par défaut)`)
+  }
+}

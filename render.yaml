@@ -1,0 +1,28 @@
+# Blueprint Render — backend API DSD 2026
+# Crée le service web Node.js. La base PostgreSQL est sur Neon (gratuit) :
+# renseigne DATABASE_URL dans les variables d'environnement après création.
+
+services:
+  - type: web
+    name: dsd2026-api
+    runtime: node
+    rootDir: server
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false        # à renseigner : chaîne de connexion Neon (postgres://...neon.tech/dsd2026?sslmode=require)
+      - key: ADMIN_USERNAME
+        value: admin
+      - key: ADMIN_PASSWORD
+        sync: false        # choisis un mot de passe fort
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: CRON_SECRET
+        generateValue: true
+      - key: APP_TIMEZONE
+        value: Africa/Abidjan

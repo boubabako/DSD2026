@@ -1,0 +1,24 @@
+# Configuration Netlify — frontend DSD 2026
+# Le frontend est compilé depuis client/ et servi en statique.
+# Les appels API sont relayés vers le backend Render (même origine côté navigateur :
+# pas de souci de cookies ni de CORS).
+
+[build]
+  base = "client"
+  command = "npm run build"
+  publish = "dist"
+
+# 1. L'API est proxifiée vers le backend Render — remplace l'URL par la tienne
+#    (visible dans ton tableau de bord Render après création du service)
+[[redirects]]
+  from = "/api/*"
+  to = "https://dsd2026-api.onrender.com/api/:splat"
+  status = 200
+  force = true
+  headers = { X-Forwarded-Host = "netlify" }
+
+# 2. Fallback SPA : toutes les autres routes servent l'application Vue
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
