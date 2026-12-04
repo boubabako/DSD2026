@@ -88,10 +88,21 @@ export async function quotaUsage(db = pool) {
   return { ...rows[0], daily_limit: DAILY_LIMIT, monthly_limit: MONTHLY_LIMIT }
 }
 
+// Signature du commissaire : insérée juste après la salutation d'ouverture de chaque e-mail
+function withCommissaireSignature(body) {
+  if (body.includes('Ici le commissaire')) return body
+  const lines = body.split('\n')
+  if (lines[0].trimStart().startsWith('Bonjour')) {
+    lines.splice(1, 0, '', 'Ici le commissaire !')
+    return lines.join('\n')
+  }
+  return `Bonjour,\n\nIci le commissaire !\n\n${body}`
+}
+
 export async function queueEmail({ to, subject, body, type = 'info', priority = 5 }, db = pool) {
   const { rows } = await db.query(
     'INSERT INTO email_logs(recipient, subject, body, type, priority) VALUES ($1, $2, $3, $4, $5) RETURNING id',
-    [to, subject, body, type, priority]
+    [to, subject, withCommissaireSignature(body), type, priority]
   )
   const id = rows[0].id
   // Envoi immédiat en arrière-plan (ne bloque pas la requête)

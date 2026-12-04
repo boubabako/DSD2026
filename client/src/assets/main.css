@@ -77,3 +77,6 @@
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
   [data-reveal] { opacity: 1; transform: none; }
 }
+
+/* Masque le badge 'Powered by Netlify' injecte en plan gratuit */
+#nl-badge-frame { display: none !important; }
