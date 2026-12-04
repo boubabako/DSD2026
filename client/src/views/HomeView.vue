@@ -28,7 +28,7 @@
             <RouterLink to="/programme" class="btn w-full px-8 py-4 text-base text-forest hover:text-flame sm:w-auto">Voir le programme</RouterLink>
           </div>
 
-          <div v-if="data" class="mt-10 grid gap-4 sm:grid-cols-2 animate-pop" style="animation-delay: .75s">
+          <div v-if="data" class="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 animate-pop" style="animation-delay: .75s">
             <div class="group relative overflow-hidden rounded-3xl border-2 border-flame/40 bg-white p-5 text-left shadow-soft transition duration-300 hover:-translate-y-1 hover:border-flame">
               <div class="absolute -right-6 -top-6 h-20 w-20 rounded-full bg-flame/10 transition duration-500 group-hover:scale-150" />
               <p class="relative flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-flame">
@@ -79,7 +79,7 @@
         </div>
         <p v-reveal="100" class="max-w-md text-forest/60">Inscrivez-vous à une ou plusieurs disciplines. Chaque compétition a son propre format, défini par l’organisation.</p>
       </div>
-      <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      <div class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         <RouterLink
           v-for="(g, i) in games"
           :key="g.id"

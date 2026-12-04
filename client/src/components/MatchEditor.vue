@@ -3,7 +3,7 @@
     <div v-if="match" class="grid gap-6 lg:grid-cols-2">
       <form class="space-y-4" @submit.prevent="saveSchedule">
         <h3 class="font-display font-extrabold">Programmation</h3>
-        <div class="grid gap-3 sm:grid-cols-2">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label class="label">Adversaire 1</label>
             <select v-model="f.participant1_id" class="input" :disabled="locked">
@@ -59,7 +59,7 @@
         </div>
         <div>
           <label class="label">Vainqueur</label>
-          <div class="grid gap-2 sm:grid-cols-3">
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <button v-for="opt in winnerOptions" :key="String(opt.id)" type="button" :class="['rounded-2xl border-2 px-3 py-2.5 text-sm font-bold transition', r.winner_id === opt.id ? 'border-forest bg-forest text-lime' : 'border-forest/10 bg-white']" @click="r.winner_id = opt.id">
               {{ opt.label }}
             </button>

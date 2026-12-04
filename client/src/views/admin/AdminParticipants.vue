@@ -11,7 +11,7 @@
       </div>
     </div>
 
-    <div class="mt-6 grid gap-3 sm:grid-cols-[1fr_240px]">
+    <div class="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-[1fr_240px]">
       <input v-model="search" class="input" placeholder="Rechercher par nom, prénom, e-mail ou téléphone…" />
       <select v-model="gameId" class="input">
         <option value="">Toutes les disciplines</option>

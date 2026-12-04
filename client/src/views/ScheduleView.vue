@@ -44,7 +44,7 @@
         <TransitionGroup tag="div" name="list" class="relative space-y-3 border-l-2 border-dashed border-lime pl-5 sm:pl-8">
           <div v-for="m in day.matches" :key="m.id" class="relative">
             <span class="absolute -left-[27px] top-6 h-3 w-3 rounded-full bg-flame ring-4 ring-white sm:-left-[39px]" />
-            <div class="grid gap-3 sm:grid-cols-[90px_1fr] sm:items-center">
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-[90px_1fr] sm:items-center">
               <p class="font-display text-xl font-extrabold text-forest/70">{{ m.scheduled_at ? formatTime(m.scheduled_at) : '--:--' }}</p>
               <RouterLink :to="`/competitions/${m.game_slug}`" class="block">
                 <MatchCard :match="m" show-game />

@@ -22,7 +22,7 @@
         </div>
 
         <!-- Dates clés -->
-        <div class="mt-8 grid gap-3 sm:grid-cols-2">
+        <div class="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div :class="['flex items-center gap-4 rounded-2xl border-2 p-4 animate-pop', data.state.open ? 'border-flame/40 bg-flame-100/40' : 'border-forest/10 bg-mint']">
             <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-flame text-white">
               <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
@@ -232,7 +232,7 @@
                 {{ grp.name }}
                 <span class="chip bg-mint px-2 py-0.5 text-xs">{{ grp.matches.length }} rencontre{{ grp.matches.length > 1 ? 's' : '' }}</span>
               </h3>
-              <div class="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 <div
                   v-for="(m, mi) in grp.matches"
                   :key="m.id"

@@ -27,7 +27,7 @@
         </div>
       </div>
 
-      <div class="mt-6 grid gap-6 xl:grid-cols-[1.5fr_1fr]">
+      <div class="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-[1.5fr_1fr]">
         <div class="card">
           <div class="flex items-center justify-between">
             <h2 class="font-display text-lg font-extrabold">Inscrits par discipline</h2>

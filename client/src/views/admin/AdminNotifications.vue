@@ -3,7 +3,7 @@
     <h1 class="font-display text-3xl font-extrabold">Notifications</h1>
     <p class="text-sm text-forest/60">Annonces affichées sur la plateforme. Les publications de tirages, les changements de calendrier et les résultats génèrent automatiquement une notification.</p>
 
-    <form class="card mt-6 grid gap-4 md:grid-cols-[180px_1fr]" @submit.prevent="create">
+    <form class="card mt-6 grid grid-cols-1 gap-4 md:grid-cols-[180px_1fr]" @submit.prevent="create">
       <div>
         <label class="label">Type</label>
         <select v-model="form.type" class="input">

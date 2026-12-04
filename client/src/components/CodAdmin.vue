@@ -17,7 +17,7 @@
           Au moins 6 inscrits sont nécessaires (actuellement {{ data.registered.length }}).
         </div>
         <template v-else>
-          <div class="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <div class="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             <button
               v-for="p in data.registered" :key="p.id"
               :class="['flex items-center gap-2 rounded-xl border-2 px-3 py-2 text-left text-sm font-semibold transition', rankOf(p.id) ? 'border-forest bg-forest text-white' : 'border-forest/10 bg-mint hover:border-lime']"
@@ -60,7 +60,7 @@
           </div>
         </div>
 
-        <div class="mt-4 grid gap-2 sm:grid-cols-2">
+        <div class="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div v-for="h in data.draft.hosts" :key="h.id" class="rounded-xl border border-forest/10 p-3 text-sm">
             <p class="font-bold">{{ h.name }} <span class="text-flame">★</span> <span class="text-xs text-forest/40">#{{ h.rank }} au dispatching</span></p>
             <ul class="mt-1 space-y-0.5 text-xs text-forest/70">

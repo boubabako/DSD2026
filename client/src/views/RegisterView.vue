@@ -136,13 +136,13 @@
               <h2 class="flex items-center gap-3 font-display text-xl font-extrabold"><span class="grid h-8 w-8 place-items-center rounded-xl bg-lime text-sm">{{ mode === 'create' ? 3 : 2 }}</span>Vos jeux</h2>
               <span class="chip bg-forest text-lime">{{ form.gameIds.length }} sélectionné{{ form.gameIds.length > 1 ? 's' : '' }}</span>
             </div>
-            <div class="mt-5 grid gap-3 sm:grid-cols-2">
+            <div class="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <button
                 v-for="g in games"
                 :key="g.id"
                 type="button"
                 :disabled="isLocked(g)"
-                :class="['group flex items-center gap-4 rounded-2xl border-2 p-4 text-left transition duration-300', selected(g.id) ? 'border-forest bg-forest text-white shadow-soft scale-[1.02]' : 'border-forest/10 bg-white hover:border-lime', isLocked(g) ? 'opacity-60' : '']"
+                :class="['group flex min-w-0 items-center gap-4 rounded-2xl border-2 p-4 text-left transition duration-300', selected(g.id) ? 'border-forest bg-forest text-white shadow-soft scale-[1.02]' : 'border-forest/10 bg-white hover:border-lime', isLocked(g) ? 'opacity-60' : '']"
                 :aria-pressed="selected(g.id)"
                 @click="toggle(g.id)"
               >

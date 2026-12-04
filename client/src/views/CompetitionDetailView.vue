@@ -48,7 +48,7 @@
         <Transition mode="out-in" enter-from-class="opacity-0 translate-y-3" enter-active-class="transition duration-300" leave-to-class="opacity-0" leave-active-class="transition duration-150">
           <div :key="tab" class="mt-8">
             <div v-if="tab === 'pools'" class="space-y-10">
-              <div v-for="pool in data.pools" :key="pool.id" class="grid gap-6 lg:grid-cols-[1.1fr_1fr]">
+              <div v-for="pool in data.pools" :key="pool.id" class="grid grid-cols-1 gap-6 lg:grid-cols-[1.1fr_1fr]">
                 <PoolTable :pool="pool" :show-qualified="data.game.format === 'pools_knockout'" />
                 <div>
                   <h3 class="mb-3 font-display text-lg font-extrabold">Rencontres · {{ pool.name }}</h3>
@@ -78,7 +78,7 @@
               <EmptyState v-if="!matchGroups.length" text="Aucune rencontre programmée pour le moment." />
             </div>
 
-            <div v-else-if="tab === 'participants'" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div v-else-if="tab === 'participants'" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div v-for="(p, i) in data.participants" :key="p.id" v-reveal="(i % 12) * 30" class="flex items-center gap-3 rounded-2xl border border-forest/10 bg-white p-3">
                 <span :class="['grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-extrabold', ['bg-lime text-forest', 'bg-forest text-lime', 'bg-flame text-white'][i % 3]]">{{ initials(p.name) }}</span>
                 <span class="truncate font-semibold">{{ p.name }}</span>

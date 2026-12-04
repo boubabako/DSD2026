@@ -27,7 +27,7 @@
       <div v-if="data.draft.myTurn" class="mt-3 animate-pop rounded-xl border-2 border-flame bg-flame-100/60 p-3">
         <p class="font-display font-extrabold text-flame-600">À toi de choisir !</p>
         <p class="mt-1 text-xs text-forest/60">Sélectionne un coéquipier parmi les joueurs disponibles :</p>
-        <div class="mt-2 grid gap-2 sm:grid-cols-2">
+        <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
           <button
             v-for="p in data.draft.available" :key="p.id"
             class="rounded-xl border-2 border-forest/10 bg-white px-3 py-2 text-left text-sm font-semibold transition hover:border-lime hover:bg-lime/20"
@@ -48,7 +48,7 @@
       <!-- Composition des groupes en cours -->
       <div v-if="data.draft.picks.length || data.draft.status !== 'ranking'" class="mt-4">
         <p class="text-xs font-bold uppercase tracking-wide text-forest/60">Groupes</p>
-        <div class="mt-2 grid gap-2 sm:grid-cols-2">
+        <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div v-for="h in data.draft.hosts" :key="h.id" class="rounded-xl border border-forest/10 p-2.5 text-sm">
             <p class="font-bold">{{ h.name }} <span class="text-flame">★</span> <span class="text-xs text-forest/40">(#{{ h.rank }})</span></p>
             <ul class="mt-1 space-y-0.5 text-xs text-forest/70">
