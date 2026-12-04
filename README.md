@@ -96,7 +96,59 @@ Toutes les disciplines utilisent le même principe (`branches`) :
 
 **CALL OF DUTY (équipes)** : une partie de **dispatching** classe tous les participants. L'admin saisit le classement (*Tirages* → CALL OF DUTY) ; le nombre d'hôtes est calculé automatiquement pour des équipes de 3 à 5 équilibrées (ex. 12 → 4×3, 16 → 4×4, 20 → 5×4). Les meilleurs du classement deviennent **hôtes** et choisissent leurs coéquipiers **à tour de rôle depuis leur espace participant** (notification e-mail à chaque tour, l'admin peut choisir à la place d'un absent). À la fin de la draft, les équipes sont formées et chaque membre est notifié — puis le tirage de la compétition oppose les équipes en deux branches comme les autres disciplines.
 
-## Déploiement (VPS)
+## Déploiement gratuit : Netlify + Render + Neon
+
+Architecture : **frontend statique sur Netlify**, **API Node sur Render**, **PostgreSQL sur Neon** — les trois en tier gratuit. Les appels `/api` du site Netlify sont proxifiés vers Render (même origine côté navigateur : cookies et sessions fonctionnent normalement).
+
+### 0. Pousser le code sur GitHub
+
+Le dépôt git local est prêt (commit initial fait). Crée un dépôt **privé** sur github.com puis :
+
+```powershell
+git remote add origin https://github.com/TON-USER/dsd2026.git
+git branch -M main
+git push -u origin main
+```
+
+### 1. Base de données — Neon (2 min)
+
+1. Sur [neon.tech](https://neon.tech) : *New project* → nom `dsd2026`, région eu-central (Francfort)
+2. Copie la chaîne de connexion (`postgres://...neon.tech/dsd2026?sslmode=require`)
+3. Rien d'autre à faire : le schéma, les jeux et le compte admin sont créés automatiquement au premier démarrage du backend. SSL est activé automatiquement dès que l'URL contient `neon.tech` ou `sslmode=require`.
+
+### 2. Backend — Render (3 min)
+
+1. Sur [render.com](https://render.com) : *New → Blueprint* → connecte le dépôt GitHub — le fichier `render.yaml` configure tout (build `npm install`, start `npm start`, healthcheck `/api/health`)
+2. Renseigne les variables marquées `sync: false` :
+   - `DATABASE_URL` : la chaîne Neon copiée à l'étape 1
+   - `ADMIN_PASSWORD` : un mot de passe fort (compte admin initial)
+3. `SESSION_SECRET` et `CRON_SECRET` sont générés automatiquement — **copie la valeur de `CRON_SECRET`** pour l'étape 4
+4. L'API est sur `https://dsd2026-api.onrender.com` — vérifie `https://dsd2026-api.onrender.com/api/health` → `{"status":"ok"}`
+
+> **Plan gratuit Render** : le service s'endort après 15 min sans trafic — le premier chargement peut prendre ~50 s. L'étape 4 (ping horaire) garde aussi les e-mails de rappel actifs. Pour un usage soutenu le jour J, le plan payant (7 $/mois) supprime la mise en veille.
+
+### 3. Frontend — Netlify (2 min)
+
+1. Dans `netlify.toml` (à la racine), remplace `https://dsd2026-api.onrender.com` par l'URL réelle de ton service Render si elle diffère
+2. Sur [netlify.com](https://netlify.com) : *Add new site → Import an existing project* → GitHub → choisis le dépôt
+3. Netlify détecte `netlify.toml` automatiquement (build `client`, publish `client/dist`) — *Deploy*
+4. Le site est en ligne sur `https://ton-site.netlify.app` avec HTTPS automatique. Tu peux ensuite attacher ton propre domaine (*Domain settings*)
+
+### 4. Planificateur d'e-mails — cron externe (2 min)
+
+Les e-mails partent instantanément, mais les **rappels** (veille de match, J-7/J-3/J-1, coéquipier babifoot) ont besoin d'un battement horaire. Sur [cron-job.org](https://cron-job.org) (gratuit) :
+
+1. *Create cronjob* → URL : `https://dsd2026-api.onrender.com/api/cron/tick?key=VALEUR_DE_CRON_SECRET`
+2. Fréquence : toutes les heures
+3. Sans ping ou si le secret est absent, l'endpoint répond 403 — rien ne fuite.
+
+### 5. Après le déploiement
+
+- Configure la **clé Resend** dans *Admin → Paramètres* (les paramètres sont en base, donc partagent la même config partout)
+- Change le mot de passe admin depuis *Paramètres*
+- Teste un envoi réel depuis *Admin → E-mails*
+
+## Déploiement alternatif (VPS)
 
 1. `npm run build` puis `NODE_ENV=production npm start` derrière un reverse proxy HTTPS (Nginx/Caddy) — le cookie admin passe en `Secure` en production.
 2. Définir un `SESSION_SECRET` long et aléatoire, et changer le mot de passe admin depuis *Paramètres*.
