@@ -3,7 +3,8 @@
 @tailwind utilities;
 
 @layer base {
-  html { scroll-behavior: smooth; -webkit-tap-highlight-color: transparent; }
+  html { scroll-behavior: smooth; -webkit-tap-highlight-color: transparent; overflow-x: hidden; overflow-x: clip; }
+  body { overflow-x: hidden; overflow-x: clip; }
   body { @apply bg-white font-sans text-forest antialiased; }
   h1, h2, h3, h4 { @apply font-display tracking-tight; }
   ::selection { @apply bg-lime text-forest; }
