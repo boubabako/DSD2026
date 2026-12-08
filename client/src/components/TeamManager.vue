@@ -40,8 +40,8 @@
           <button class="btn-ghost btn-sm" :disabled="busy" @click="cancelInvite(inv)">Annuler</button>
         </div>
 
-        <!-- Inviter quelqu'un -->
-        <template v-if="registrationOpen">
+        <!-- Inviter quelqu'un — masqué tant qu'une invitation est en attente de réponse -->
+        <template v-if="registrationOpen && !state.sent.length">
           <div class="mt-3">
             <p class="text-xs font-bold uppercase tracking-wide text-forest/60">Inviter un coéquipier</p>
             <select v-model="selected" class="input mt-2" :disabled="busy">
@@ -52,11 +52,15 @@
             <div class="my-2 text-center text-xs font-bold text-forest/40">ou</div>
             <div class="flex gap-2">
               <input v-model="email" type="email" class="input" placeholder="email@gs2e.ci du coéquipier" :disabled="busy" />
-              <button class="btn-secondary btn-sm shrink-0" :disabled="!email.includes('@') || busy" @click="inviteEmail">Notifier</button>
+              <button class="btn-dark btn-sm shrink-0" :disabled="!email.includes('@') || busy" @click="inviteEmail">Notifier</button>
             </div>
             <p class="mt-1.5 text-[11px] text-forest/50">S'il choisit aussi de faire équipe avec toi, l'équipe se forme automatiquement. Sans coéquipier au tirage, tu ne pourras pas participer.</p>
           </div>
         </template>
+        <!-- explication quand l'invitation est en attente -->
+        <p v-else-if="registrationOpen && state.sent.length" class="mt-3 rounded-xl bg-mint p-3 text-xs text-forest/60">
+          Tu pourras inviter un autre coéquipier si cette invitation est refusée ou si tu l'annules.
+        </p>
         <p v-else-if="!state.received.length" class="mt-3 rounded-xl bg-flame-100 p-3 text-xs font-semibold text-flame-600">
           Sans équipe confirmée, tu ne seras pas retenu au tirage du babifoot.
         </p>

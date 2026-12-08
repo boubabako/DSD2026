@@ -160,8 +160,8 @@
             </div>
           </div>
 
-          <!-- Coéquipier babifoot (facultatif — modifiable plus tard dans l'espace) -->
-          <div v-if="duoSelected.length && !locked" class="card animate-pop border-2 border-lime/60">
+          <!-- Coéquipier babifoot (facultatif — uniquement à l'inscription ; ensuite géré dans l'espace participant) -->
+          <div v-if="duoSelected.length && !locked && mode !== 'edit'" class="card animate-pop border-2 border-lime/60">
             <h2 class="flex items-center gap-3 font-display text-xl font-extrabold">
               <span class="grid h-8 w-8 place-items-center rounded-xl bg-lime text-forest"><GameIcon name="foosball" cls="h-4 w-4" /></span>
               Coéquipier de babifoot <span class="text-sm font-semibold text-forest/40">(facultatif)</span>

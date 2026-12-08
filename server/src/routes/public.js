@@ -353,6 +353,22 @@ export async function publicRoutes(app) {
       }
       const email = invitee ? invitee.email : targetEmail
       if (!targetId && !isProEmail(email)) throw new HttpError(400, 'Lâ€™e-mail du coÃ©quipier doit Ãªtre une adresse professionnelle @gs2e.ci')
+      // si l'e-mail appartient Ã  un inscrit de la discipline, on lie l'invitation Ã  son compte :
+      // elle devient visible dans son espace et il pourra l'accepter directement
+      if (!invitee) {
+        const { rows } = await db.query(
+          `SELECT p.id, p.email, p.first_name, p.last_name FROM participants p
+           JOIN registrations r ON r.participant_id = p.id
+           JOIN registration_games rg ON rg.registration_id = r.id AND rg.game_id = $1
+           WHERE p.email = $2 AND NOT rg.forfeited`,
+          [gameId, email]
+        )
+        if (rows[0]) {
+          invitee = rows[0]
+          const mateTeam = await myTeam(db, gameId, invitee.id)
+          if (mateTeam) throw new HttpError(409, 'Ce participant fait dÃ©jÃ  partie dâ€™une Ã©quipe')
+        }
+      }
       const { rows: [me] } = await db.query('SELECT first_name, last_name, email FROM participants WHERE id = $1', [pid])
       if (email === me.email) throw new HttpError(400, 'Vous ne pouvez pas vous inviter vous-mÃªme')
       // une seule invitation sortante Ã  la fois
@@ -402,7 +418,7 @@ export async function publicRoutes(app) {
     return tx(async (db) => {
       await assertOpen(db)
       const { rows: [inv] } = await db.query(
-        `SELECT * FROM team_invitations WHERE id = $1 AND invitee_id = $2 AND status = 'pending'`,
+        `SELECT * FROM team_invitations WHERE id = $1 AND status = 'pending' AND (invitee_id = $2 OR invitee_email = (SELECT email FROM participants WHERE id = $2))`,
         [invitationId, pid]
       )
       if (!inv) throw new HttpError(404, 'Invitation introuvable ou dÃ©jÃ  traitÃ©e')
@@ -426,7 +442,7 @@ export async function publicRoutes(app) {
     const invitationId = Number(request.body?.invitationId)
     const { rowCount } = await pool.query(
       `UPDATE team_invitations SET status = 'declined', responded_at = NOW()
-       WHERE id = $1 AND invitee_id = $2 AND status = 'pending'`,
+       WHERE id = $1 AND status = 'pending' AND (invitee_id = $2 OR invitee_email = (SELECT email FROM participants WHERE id = $2))`,
       [invitationId, pid]
     )
     if (!rowCount) throw new HttpError(404, 'Invitation introuvable ou dÃ©jÃ  traitÃ©e')

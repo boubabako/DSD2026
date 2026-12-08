@@ -65,7 +65,7 @@ export async function teamState(db, gameId, participantId) {
     `SELECT ti.id, ti.status, ti.created_at,
             TRIM(p.first_name || ' ' || p.last_name) AS inviter_name, p.email AS inviter_email
      FROM team_invitations ti JOIN participants p ON p.id = ti.inviter_id
-     WHERE ti.game_id = $1 AND ti.invitee_id = $2 AND ti.status = 'pending'`,
+     WHERE ti.game_id = $1 AND ti.status = 'pending' AND (ti.invitee_id = $2 OR ti.invitee_email = (SELECT email FROM participants WHERE id = $2))`,
     [gameId, participantId]
   )
   // participants disponibles : inscrits au jeu, sans équipe, sans invitation en cours avec moi, et pas moi
