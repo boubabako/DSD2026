@@ -49,7 +49,7 @@
     </div>
     <div v-else-if="smtpInfo && resendActive" class="card mt-5 flex items-start gap-3 border-2 border-lime bg-lime/20 text-sm">
       <svg class="h-5 w-5 shrink-0 text-forest" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 13 4 4L19 7" /></svg>
-      <span><strong>Resend actif.</strong> Les e-mails sont réellement envoyés via l’API Resend au nom de <strong>DSD GAME 2026</strong>.</span>
+      <span><strong>Resend actif.</strong> Les e-mails sont réellement envoyés via l’API Resend au nom de <strong>TORONTO 2026</strong>.</span>
     </div>
 
     <!-- Test d'envoi -->

@@ -26,7 +26,7 @@ export const GAME_MODE_LABELS = {
 }
 
 export const DEFAULT_SETTINGS = {
-  event_title: 'Festivités DSD 2026',
+  event_title: 'Festivités TORONTO 2026',
   event_tagline: 'Place à la compétition !',
   event_intro: 'Participez aux festivités de fin d’année du service DSD : jeux, concours, défis et bonne humeur. Inscrivez-vous à une ou plusieurs disciplines et affrontez vos collègues jusqu’à la grande finale.',
   final_date: '2026-12-30',
@@ -40,10 +40,24 @@ export const DEFAULT_SETTINGS = {
   smtp_port: '587',
   smtp_user: '',
   smtp_pass: '',
-  smtp_from: 'DSD 2026 <no-reply@gs2e.ci>',
+  smtp_from: 'TORONTO 2026 <no-reply@gs2e.ci>',
   smtp_enabled: 'false',
   resend_api_key: '',
-  resend_from: 'DSD GAME 2026 <no-reply@jaguarsunsa.com>'
+  resend_from: 'TORONTO GAME 2026 <no-reply@jaguarsunsa.com>',
+  // Match de football DSD vs DPEX (Africa/Abidjan = UTC+0)
+  football_deadline: '2026-12-29T12:00:00.000Z',
+  football_closed: 'false',
+  football_match_date: '2026-12-29T14:00:00.000Z',
+  football_location: 'Cité Laurier 17, en face du site Toronto',
+  // Jeu d'invisibilité — le flag invisibility_enabled masque tout le volet côté participants.
+  // En production il démarre masqué ('false') tant que le lancement n'est pas autorisé :
+  // l'admin le révèle ensuite d'un simple interrupteur dans Paramètres, sans redéploiement.
+  invisibility_enabled: process.env.NODE_ENV === 'production' ? 'false' : 'true',
+  invisibility_deadline: '2026-12-29T23:59:00.000Z',
+  invisibility_closed: 'false',
+  invisibility_gift_date: '2026-12-30',
+  invisibility_reveal_open: '',
+  invisibility_reveal_close: '2026-12-30T23:59:00.000Z'
 }
 
 export async function initDb() {
@@ -51,6 +65,14 @@ export async function initDb() {
 
   for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
     await pool.query('INSERT INTO settings(key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING', [key, value])
+  }
+
+  // les deux rencontres de football (hommes / femmes) existent toujours
+  for (const sex of ['H', 'F']) {
+    await pool.query(
+      'INSERT INTO football_matches(sex, match_date, location) VALUES ($1, $2, $3) ON CONFLICT (sex) DO NOTHING',
+      [sex, DEFAULT_SETTINGS.football_match_date, DEFAULT_SETTINGS.football_location]
+    )
   }
 
   for (const [index, game] of DEFAULT_GAMES.entries()) {
@@ -71,7 +93,7 @@ export async function initDb() {
   const { rows } = await pool.query('SELECT COUNT(*)::int AS count FROM admin_users')
   if (rows[0].count === 0) {
     const username = process.env.ADMIN_USERNAME || 'admin'
-    const password = process.env.ADMIN_PASSWORD || 'DSD2026!admin'
+    const password = process.env.ADMIN_PASSWORD || 'TORONTO2026!admin'
     await pool.query('INSERT INTO admin_users(username, password_hash) VALUES ($1, $2)', [username, await hashSecret(password)])
     console.log(`[init] Compte administrateur créé : ${username} (mot de passe défini par ADMIN_PASSWORD ou valeur par défaut)`)
   }

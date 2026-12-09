@@ -1,4 +1,4 @@
-# Blueprint Render — backend API DSD 2026
+# Blueprint Render — backend API TORONTO 2026
 # Crée le service web Node.js. La base PostgreSQL est sur Neon (gratuit) :
 # renseigne DATABASE_URL dans les variables d'environnement après création.
 

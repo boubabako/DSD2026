@@ -28,7 +28,7 @@
 
       <div v-if="!site.loaded" class="card mt-10 animate-pulse text-center text-forest/50">Chargement…</div>
 
-      <div v-else-if="!registrationOpen && !directEdit" class="card mt-10 text-center animate-pop">
+      <div v-else-if="!anyVoletOpen && !directEdit" class="card mt-10 text-center animate-pop">
         <div class="mx-auto grid h-16 w-16 place-items-center rounded-full bg-flame-100 text-flame">
           <svg class="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
         </div>
@@ -70,11 +70,11 @@
             <div class="mt-5 grid gap-4 sm:grid-cols-2">
               <div>
                 <label class="label" for="lastName">Nom</label>
-                <input id="lastName" v-model.trim="form.lastName" required maxlength="80" autocomplete="family-name" class="input" :disabled="locked" />
+                <input id="lastName" v-model.trim="form.lastName" required maxlength="80" autocomplete="family-name" class="input" :disabled="locked && mode === 'edit'" />
               </div>
               <div>
                 <label class="label" for="firstName">Prénom</label>
-                <input id="firstName" v-model.trim="form.firstName" required maxlength="80" autocomplete="given-name" class="input" :disabled="locked" />
+                <input id="firstName" v-model.trim="form.firstName" required maxlength="80" autocomplete="given-name" class="input" :disabled="locked && mode === 'edit'" />
               </div>
               <div>
                 <label class="label">Adresse e-mail</label>
@@ -85,7 +85,7 @@
               </div>
               <div>
                 <label class="label" for="phone">Numéro de téléphone</label>
-                <input id="phone" v-model.trim="form.phone" required type="tel" autocomplete="tel" class="input" placeholder="07 00 00 00 00" :disabled="locked" />
+                <input id="phone" v-model.trim="form.phone" required type="tel" autocomplete="tel" class="input" placeholder="07 00 00 00 00" :disabled="locked && mode === 'edit'" />
               </div>
             </div>
           </div>
@@ -160,6 +160,81 @@
             </div>
           </div>
 
+          <!-- Volet football — indépendant des jeux, avec sa propre échéance -->
+          <div v-if="mode === 'create' && site.data?.football" class="card border-2" :class="joinFootball ? 'border-lime/60' : 'border-transparent'">
+            <button type="button" class="flex w-full items-center justify-between gap-3 text-left" @click="footballOpen ? joinFootball = !joinFootball : null">
+              <h2 class="flex items-center gap-3 font-display text-xl font-extrabold">
+                <span class="grid h-8 w-8 place-items-center rounded-xl bg-forest text-lime">
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9.2" /><path d="M12 7.4 8 10.3l1.5 4.7h5l1.5-4.7z" /></svg>
+                </span>
+                Match de football <span class="text-sm font-semibold text-forest/40">DSD vs DPEX (facultatif)</span>
+              </h2>
+              <span v-if="footballOpen" :class="['relative h-7 w-12 shrink-0 rounded-full transition', joinFootball ? 'bg-lime' : 'bg-forest/15']">
+                <span :class="['absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all', joinFootball ? 'left-6' : 'left-1']" />
+              </span>
+              <span v-else class="chip bg-mint px-2.5 py-1 text-xs font-bold text-forest/50">Inscriptions closes</span>
+            </button>
+            <div v-if="joinFootball" class="mt-4 animate-pop">
+              <p class="text-sm text-forest/60">Choisis ton équipe et ta catégorie — les listes des quatre équipes seront visibles dans ton espace.</p>
+              <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                <div class="grid grid-cols-2 gap-2">
+                  <button v-for="t in ['DSD', 'DPEX']" :key="t" type="button" :class="['rounded-2xl border-2 p-3 font-display font-extrabold transition', football.team === t ? 'border-forest bg-forest text-lime' : 'border-forest/10 hover:border-lime']" @click="football.team = t">{{ t }}</button>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <button v-for="[v, l] in [['H', 'Hommes'], ['F', 'Femmes']]" :key="v" type="button" :class="['rounded-2xl border-2 p-3 font-display font-extrabold transition', football.sex === v ? 'border-flame bg-flame text-white' : 'border-forest/10 hover:border-lime']" @click="football.sex = v">{{ l }}</button>
+                </div>
+              </div>
+              <p v-if="joinFootball && !football.sex" class="mt-2 text-xs font-semibold text-flame">Choisis ta catégorie (hommes ou femmes) pour valider cette inscription.</p>
+            </div>
+          </div>
+
+          <!-- Volet jeu d'invisibilité — indépendant, vérification de la liste des collaborateurs -->
+          <div v-if="mode === 'create' && site.data?.invisibility" class="card border-2" :class="joinInvisibility ? 'border-lime/60' : 'border-transparent'">
+            <button type="button" class="flex w-full items-center justify-between gap-3 text-left" @click="invisibilityOpen ? joinInvisibility = !joinInvisibility : null">
+              <h2 class="flex items-center gap-3 font-display text-xl font-extrabold">
+                <span class="grid h-8 w-8 place-items-center rounded-xl bg-flame text-white">
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="8" width="18" height="4" rx="1" /><path d="M12 8v13M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" /></svg>
+                </span>
+                Jeu d'invisibilité <span class="text-sm font-semibold text-forest/40">(facultatif)</span>
+              </h2>
+              <span v-if="invisibilityOpen" :class="['relative h-7 w-12 shrink-0 rounded-full transition', joinInvisibility ? 'bg-lime' : 'bg-forest/15']">
+                <span :class="['absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all', joinInvisibility ? 'left-6' : 'left-1']" />
+              </span>
+              <span v-else class="chip bg-mint px-2.5 py-1 text-xs font-bold text-forest/50">Inscriptions closes</span>
+            </button>
+            <div v-if="joinInvisibility" class="mt-4 animate-pop">
+              <p class="text-sm text-forest/60">
+                Offre un cadeau à un collègue tiré au sort… et reçois-en un toi-même ! Ton adresse e-mail sera vérifiée dans la liste des collaborateurs autorisés.
+                Tu découvriras ton invisible dans ton espace, en cliquant sur « Tirer mon invisible ».
+              </p>
+              <p v-if="invisibilityEligible === false" class="mt-2 flex items-center gap-2 rounded-xl bg-flame-100 p-3 text-xs font-semibold text-flame-600">
+                <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9" /><path d="M12 8v4M12 16h.01" /></svg>
+                Attention : ton adresse ne figure pas dans la liste des collaborateurs autorisés — l'inscription à ce volet sera refusée.
+              </p>
+              <!-- préférences cadeaux : visibles uniquement par la personne qui tirera ce participant -->
+              <div class="mt-4 rounded-2xl bg-mint/70 p-4">
+                <p class="font-display text-sm font-extrabold text-forest">
+                  Tes préférences cadeaux <span class="font-semibold text-forest/40">(facultatif — modifiables plus tard)</span>
+                </p>
+                <p class="mt-0.5 text-xs text-forest/50">Elles aideront la personne qui te tirera — et ne seront visibles que par elle.</p>
+                <div class="mt-3 grid gap-3 sm:grid-cols-[110px_110px_1fr]">
+                  <div>
+                    <label class="text-xs font-bold uppercase tracking-wide text-forest/50">Taille</label>
+                    <input v-model="invPrefs.clothingSize" class="input mt-1" placeholder="L, XL…" maxlength="10" />
+                  </div>
+                  <div>
+                    <label class="text-xs font-bold uppercase tracking-wide text-forest/50">Pointure</label>
+                    <input v-model="invPrefs.shoeSize" class="input mt-1" placeholder="42…" maxlength="10" />
+                  </div>
+                  <div>
+                    <label class="text-xs font-bold uppercase tracking-wide text-forest/50">Idées de cadeaux</label>
+                    <input v-model="invPrefs.wishlist" class="input mt-1" placeholder="Un livre, un accessoire…" maxlength="500" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <!-- Coéquipier babifoot (facultatif — uniquement à l'inscription ; ensuite géré dans l'espace participant) -->
           <div v-if="duoSelected.length && !locked && mode !== 'edit'" class="card animate-pop border-2 border-lime/60">
             <h2 class="flex items-center gap-3 font-display text-xl font-extrabold">
@@ -176,13 +251,13 @@
 
           <div class="card">
             <h2 class="flex items-center gap-3 font-display text-xl font-extrabold"><span class="grid h-8 w-8 place-items-center rounded-xl bg-lime text-sm">{{ mode === 'create' ? 4 : 3 }}</span>Vos suggestions <span class="text-sm font-semibold text-forest/40">(facultatif)</span></h2>
-            <textarea v-model="form.suggestion" rows="4" maxlength="2000" class="input mt-5 resize-y" placeholder="Un nouveau jeu, une amélioration, une idée pour les festivités…" :disabled="locked" />
+            <textarea v-model="form.suggestion" rows="4" maxlength="2000" class="input mt-5 resize-y" placeholder="Un nouveau jeu, une amélioration, une idée pour les festivités…" :disabled="locked && mode === 'edit'" />
             <p class="mt-1 text-right text-xs text-forest/40">{{ form.suggestion.length }}/2000</p>
           </div>
 
           <div v-if="!locked" class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
             <button type="button" class="btn-ghost" @click="cancel">{{ locked ? 'Retour' : 'Annuler' }}</button>
-            <button class="btn-primary px-10 py-4 text-base" :disabled="loading || !form.gameIds.length">
+            <button class="btn-primary px-10 py-4 text-base" :disabled="loading || (!form.gameIds.length && !(joinFootball && football.team && football.sex) && !joinInvisibility)">
               {{ loading ? 'Enregistrement…' : mode === 'edit' ? 'Enregistrer les modifications' : 'Valider mon inscription' }}
             </button>
           </div>
@@ -220,8 +295,16 @@ const form = reactive({ firstName: '', lastName: '', phone: '', suggestion: '', 
 const pwd = reactive({ current: '', next: '', confirm: '' })
 const pwdLoading = ref(false)
 const pwdDone = ref(false)
+const joinFootball = ref(false)
+const joinInvisibility = ref(false)
+const invPrefs = reactive({ clothingSize: '', shoeSize: '', wishlist: '' })
+const invisibilityEligible = ref(null)
+const football = reactive({ team: 'DSD', sex: null })
 
 const registrationOpen = computed(() => site.data?.registration?.open)
+const footballOpen = computed(() => site.data?.football?.open)
+const invisibilityOpen = computed(() => site.data?.invisibility?.open)
+const anyVoletOpen = computed(() => registrationOpen.value || footballOpen.value || invisibilityOpen.value)
 const locked = computed(() => registrationOpen.value === false)
 
 onMounted(async () => {
@@ -282,6 +365,10 @@ function reset() {
   error.value = ''
   originalGames.value = []
   Object.assign(form, { firstName: '', lastName: '', phone: '', suggestion: '', gameIds: [], password: '', passwordConfirm: '' })
+  joinFootball.value = false
+  joinInvisibility.value = false
+  football.team = 'DSD'
+  football.sex = null
   Object.assign(pwd, { current: '', next: '', confirm: '' })
   pwdDone.value = false
 }
@@ -299,7 +386,8 @@ async function run(fn) {
 
 const checkEmail = () => run(async () => {
   const res = await api.post('/registration/check', { email: email.value })
-  if (!res.registration.open) { await loadOverview(true); return }
+  invisibilityEligible.value = res.invisibility?.eligible ?? null
+  if (!res.registration.open && !res.football?.open && !res.invisibility?.open) { await loadOverview(true); return }
   if (!res.exists) { mode.value = 'create'; step.value = 'form'; return }
   mode.value = 'edit'
   step.value = 'login'
@@ -333,7 +421,10 @@ const submit = () => run(async () => {
     if (form.password.length < 8) throw new Error('Le mot de passe doit contenir au moins 8 caractères')
     if (form.password !== form.passwordConfirm) throw new Error('Les deux mots de passe ne correspondent pas')
   }
+  if (joinFootball.value && (!football.team || !football.sex)) throw new Error("Choisis ta catégorie (hommes ou femmes) pour le match de football")
   const payload = { firstName: form.firstName, lastName: form.lastName, phone: form.phone, suggestion: form.suggestion, gameIds: form.gameIds, email: email.value }
+  if (joinFootball.value) payload.football = { team: football.team, sex: football.sex }
+  if (joinInvisibility.value) payload.invisibility = { preferences: { ...invPrefs } }
   const res = mode.value === 'create'
     ? await api.post('/registration', { ...payload, password: form.password })
     : await api.put('/registration/me', payload, { token: token.value })

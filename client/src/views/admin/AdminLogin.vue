@@ -7,7 +7,7 @@
         <span class="grid h-12 w-12 place-items-center rounded-2xl bg-forest text-lime"><GameIcon name="trophy" /></span>
         <div>
           <h1 class="font-display text-2xl font-extrabold">Espace organisateur</h1>
-          <p class="text-sm text-forest/50">Festivités DSD 2026</p>
+          <p class="text-sm text-forest/50">Festivités TORONTO 2026</p>
         </div>
       </div>
       <div class="mt-8 space-y-4">

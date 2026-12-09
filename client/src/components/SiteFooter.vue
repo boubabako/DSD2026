@@ -10,8 +10,8 @@
     </div>
     <div class="container-x grid gap-10 py-14 md:grid-cols-3">
       <div>
-        <p class="font-display text-2xl font-extrabold">DSD <span class="text-lime">2026</span></p>
-        <p class="mt-3 max-w-xs text-sm text-white/60">Plateforme officielle des jeux et concours des festivités de fin d’année du service DSD.</p>
+        <p class="font-display text-2xl font-extrabold">TORONTO <span class="text-lime">2026</span></p>
+        <p class="mt-3 max-w-xs text-sm text-white/60">Plateforme officielle des jeux et concours des festivités de fin d’année des départements DSD et DPEX, sur le site de Toronto.</p>
       </div>
       <div>
         <p class="text-xs font-bold uppercase tracking-widest text-lime">Grande finale</p>
@@ -25,7 +25,7 @@
         <RouterLink to="/admin" class="text-white/40 hover:text-lime">Espace organisateur</RouterLink>
       </div>
     </div>
-    <p class="border-t border-white/10 py-5 text-center text-xs text-white/40">© 2026 Service DSD — Vos coordonnées personnelles ne sont jamais rendues publiques.</p>
+    <p class="border-t border-white/10 py-5 text-center text-xs text-white/40">© 2026 Départements DSD & DPEX — Site de Toronto — Vos coordonnées personnelles ne sont jamais rendues publiques.</p>
   </footer>
 </template>
 

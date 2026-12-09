@@ -9,10 +9,13 @@ import {
 } from '../services/tournament.js'
 import { deliverPending, mailDrawPublished, mailMatchScheduledById, mailPasswordReset, mailDraftTurn } from '../services/mailer.js'
 import { computeHosts, getDraft, setRanking, startDraft, draftPick } from '../services/cod.js'
+import { adminExtrasRoutes } from './admin-extras.js'
 
 const COOKIE = 'dsd_admin'
 const STATUSES = ['scheduled', 'live', 'finished', 'postponed', 'cancelled']
-const EDITABLE_SETTINGS = ['event_title', 'event_tagline', 'event_intro', 'final_date', 'final_location', 'registration_deadline', 'registrations_closed', 'draw_publication_date', 'competition_start', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_from', 'smtp_enabled', 'resend_api_key', 'resend_from']
+const EDITABLE_SETTINGS = ['event_title', 'event_tagline', 'event_intro', 'final_date', 'final_location', 'registration_deadline', 'registrations_closed', 'draw_publication_date', 'competition_start', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_from', 'smtp_enabled', 'resend_api_key', 'resend_from',
+  'football_deadline', 'football_closed', 'football_match_date', 'football_location',
+  'invisibility_enabled', 'invisibility_deadline', 'invisibility_closed', 'invisibility_gift_date', 'invisibility_reveal_open', 'invisibility_reveal_close']
 const SECRET_SETTINGS = ['smtp_pass', 'resend_api_key']
 const maskSecrets = (settings) => {
   for (const k of SECRET_SETTINGS) settings[k] = settings[k] ? '••••••••' : ''
@@ -79,6 +82,7 @@ export async function adminRoutes(app) {
   })
 
   const actor = (request) => `admin:${request.admin.username}`
+  await adminExtrasRoutes(app, { actor })
 
   app.post('/login', { config: { rateLimit: { max: 8, timeWindow: '1 minute' } } }, async (request, reply) => {
     const username = cleanText(request.body?.username, 60)
@@ -632,7 +636,7 @@ export async function adminRoutes(app) {
     const body = request.body || {}
     const values = Object.fromEntries(EDITABLE_SETTINGS.filter((k) => k in body).map((k) => [k, cleanText(body[k], 2000)]))
     for (const k of SECRET_SETTINGS) { if (!values[k] || values[k] === '••••••••') delete values[k] }
-    for (const key of ['registration_deadline', 'draw_publication_date']) {
+    for (const key of ['registration_deadline', 'draw_publication_date', 'football_deadline', 'football_match_date', 'invisibility_deadline', 'invisibility_reveal_open', 'invisibility_reveal_close']) {
       if (values[key]) {
         const d = new Date(values[key])
         if (Number.isNaN(d.getTime())) throw new HttpError(400, 'Date invalide')
@@ -641,6 +645,13 @@ export async function adminRoutes(app) {
     }
     const before = await getSettings()
     await setSettings(values)
+    // la date et le lieu généraux du football s'appliquent aux deux rencontres
+    if ('football_match_date' in values && values.football_match_date !== before.football_match_date) {
+      await pool.query('UPDATE football_matches SET match_date = $1, updated_at = NOW()', [values.football_match_date || null])
+    }
+    if ('football_location' in values && values.football_location !== before.football_location) {
+      await pool.query('UPDATE football_matches SET location = $1, updated_at = NOW()', [values.football_location])
+    }
     if (values.registrations_closed === 'true' && before.registrations_closed !== 'true') {
       await notify({ type: 'registration', title: 'Inscriptions clôturées', message: 'Merci à tous les participants ! Les tirages au sort sont en préparation.' })
     }
@@ -671,8 +682,8 @@ export async function adminRoutes(app) {
     const { queueEmail, deliver } = await import('../services/mailer.js')
     const id = await queueEmail({
       to, type: 'test',
-      subject: 'E-mail de test — Festivités DSD 2026',
-      body: `Bonjour,\n\nCeci est un e-mail de test envoyé depuis l'administration DSD 2026.\nSi vous le recevez, la configuration SMTP fonctionne correctement.\n\n— DSD 2026`
+      subject: 'E-mail de test — Festivités TORONTO 2026',
+      body: `Bonjour,\n\nCeci est un e-mail de test envoyé depuis l'administration TORONTO 2026.\nSi vous le recevez, la configuration SMTP fonctionne correctement.\n\n— TORONTO 2026`
     })
     const result = await deliver(id)
     await audit(actor(request), 'email.test', null, null, { to, result })
@@ -696,7 +707,7 @@ export async function adminRoutes(app) {
     for (const p of rows) {
       await queueEmail({
         to: p.email, type: 'broadcast', subject,
-        body: `Bonjour ${p.first_name},\n\n${message}\n\n—\n${settings.event_title || 'Festivités DSD 2026'}`
+        body: `Bonjour ${p.first_name},\n\n${message}\n\n—\n${settings.event_title || 'Festivités TORONTO 2026'}`
       })
     }
     await audit(actor(request), 'email.broadcast', null, null, { subject, count: rows.length })

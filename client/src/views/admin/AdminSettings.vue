@@ -45,14 +45,64 @@
           </div>
         </div>
         <div class="card space-y-4">
+          <h2 class="font-display text-lg font-extrabold">Match de football</h2>
+          <p class="text-xs text-forest/50">Volet indépendant : sa date limite ne dépend pas de la date limite des jeux.</p>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label class="label">Fin des inscriptions football</label>
+              <input v-model="dates.football_deadline" type="datetime-local" class="input" />
+            </div>
+            <div>
+              <label class="label">Date et heure du match</label>
+              <input v-model="dates.football_match_date" type="datetime-local" class="input" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="label">Lieu du match</label>
+              <input v-model="form.football_location" maxlength="200" class="input" placeholder="Cité Laurier 17, en face du site Toronto" />
+            </div>
+            <label class="flex items-center gap-2 text-sm font-semibold sm:col-span-2"><input v-model="footballClosed" type="checkbox" class="h-5 w-5 accent-[#003B20]" /> Fermer manuellement les inscriptions football</label>
+          </div>
+        </div>
+        <div class="card space-y-4">
+          <h2 class="font-display text-lg font-extrabold">Jeu d'invisibilité</h2>
+          <label class="flex items-start gap-3 rounded-2xl border-2 p-3 text-sm font-semibold" :class="invisibilityEnabled ? 'border-lime bg-lime/10' : 'border-flame/40 bg-flame-100/40'">
+            <input v-model="invisibilityEnabled" type="checkbox" class="mt-0.5 h-5 w-5 accent-[#003B20]" />
+            <span>
+              Volet visible par les participants
+              <span class="mt-0.5 block text-xs font-normal text-forest/60">
+                Désactivé : le jeu d'invisibilité est totalement masqué (accueil, inscription, espace participant) — l'administration reste accessible pour tout préparer. Activez-le quand le lancement est autorisé : effet immédiat, sans redéploiement.
+              </span>
+            </span>
+          </label>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label class="label">Fin des inscriptions au jeu</label>
+              <input v-model="dates.invisibility_deadline" type="datetime-local" class="input" />
+            </div>
+            <div>
+              <label class="label">Distribution des cadeaux (date affichée, sans heure)</label>
+              <input v-model="form.invisibility_gift_date" type="date" class="input" />
+            </div>
+            <div>
+              <label class="label">Ouverture de la découverte <span class="text-forest/40">(vide = dès le tirage)</span></label>
+              <input v-model="dates.invisibility_reveal_open" type="datetime-local" class="input" />
+            </div>
+            <div>
+              <label class="label">Fermeture de la découverte</label>
+              <input v-model="dates.invisibility_reveal_close" type="datetime-local" class="input" />
+            </div>
+            <label class="flex items-center gap-2 text-sm font-semibold sm:col-span-2"><input v-model="invisibilityClosed" type="checkbox" class="h-5 w-5 accent-[#003B20]" /> Fermer manuellement les inscriptions au jeu</label>
+          </div>
+        </div>
+        <div class="card space-y-4">
           <h2 class="font-display text-lg font-extrabold">E-mails via Resend <span class="chip bg-lime px-2 py-0.5 text-xs text-forest">recommandé</span></h2>
           <p class="text-xs text-forest/50">Aucun serveur SMTP nécessaire : les e-mails partent par l’API Resend. Si la clé est renseignée, elle est utilisée en priorité sur le SMTP ci-dessous.</p>
           <div class="grid gap-3">
             <div><label class="label">Clé API Resend</label><PasswordInput v-model="form.resend_api_key" autocomplete="off" placeholder="re_••••••••" /></div>
-            <div><label class="label">Expéditeur affiché</label><input v-model="form.resend_from" class="input" placeholder="DSD GAME 2026 <no-reply@jaguarsunsa.com>" /></div>
+            <div><label class="label">Expéditeur affiché</label><input v-model="form.resend_from" class="input" placeholder="TORONTO GAME 2026 <no-reply@jaguarsunsa.com>" /></div>
           </div>
           <div class="rounded-2xl bg-lime/20 border border-lime p-3 text-xs text-forest/70">
-            <strong>Domaine vérifié :</strong> le domaine <code>jaguarsunsa.com</code> est vérifié sur Resend — les e-mails partent de <code>DSD GAME 2026 &lt;no-reply@jaguarsunsa.com&gt;</code> et peuvent atteindre <strong>toutes les adresses</strong>, y compris les @gs2e.ci des participants.
+            <strong>Domaine vérifié :</strong> le domaine <code>jaguarsunsa.com</code> est vérifié sur Resend — les e-mails partent de <code>TORONTO GAME 2026 &lt;no-reply@jaguarsunsa.com&gt;</code> et peuvent atteindre <strong>toutes les adresses</strong>, y compris les @gs2e.ci des participants.
           </div>
         </div>
 
@@ -70,9 +120,22 @@
             <div><label class="label">Port</label><input v-model="form.smtp_port" type="number" class="input" placeholder="587" /></div>
             <div><label class="label">Utilisateur</label><input v-model="form.smtp_user" class="input" autocomplete="off" placeholder="compte@gs2e.ci" /></div>
             <div><label class="label">Mot de passe SMTP</label><PasswordInput v-model="form.smtp_pass" autocomplete="off" placeholder="••••••••" /></div>
-            <div class="sm:col-span-2"><label class="label">Expéditeur affiché</label><input v-model="form.smtp_from" class="input" placeholder="DSD 2026 <no-reply@gs2e.ci>" /></div>
+            <div class="sm:col-span-2"><label class="label">Expéditeur affiché</label><input v-model="form.smtp_from" class="input" placeholder="TORONTO GAME 2026 <no-reply@gs2e.ci>" /></div>
           </div>
         </div>
+        <div class="card space-y-3 border-2 border-flame/30">
+          <h2 class="font-display text-lg font-extrabold">Annonce du match de football</h2>
+          <p class="text-sm text-forest/70">
+            Envoie à <strong>tous les participants déjà inscrits</strong> un e-mail unique leur présentant le match de football DSD vs DPEX, et les invitant à rejoindre l'activité depuis leur espace personnel. À utiliser une fois, juste après le déploiement.
+          </p>
+          <div class="flex items-center gap-3">
+            <button type="button" class="btn-flame" :disabled="announceBusy || voletsAnnounced" @click="sendAnnounce">
+              {{ voletsAnnounced ? 'Annonce déjà envoyée' : announceBusy ? 'Envoi…' : 'Envoyer l’annonce aux participants' }}
+            </button>
+            <span v-if="voletsAnnounced" class="text-xs font-semibold text-forest/50">Envoyée — l’envoi groupé n’est possible qu’une seule fois.</span>
+          </div>
+        </div>
+
         <div class="card space-y-3">
           <h2 class="font-display text-lg font-extrabold">Sécurité des participants</h2>
           <p class="text-sm text-forest/70">Chaque participant choisit son <strong>mot de passe</strong> à l’inscription. En cas d’oubli, réinitialisez-le depuis la fiche du participant (onglet Participants) : il recevra un mot de passe temporaire qu’il pourra modifier après connexion.</p>
@@ -94,15 +157,46 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import PasswordInput from '../../components/PasswordInput.vue'
 import { api } from '../../api'
-import { loadOverview, toast } from '../../store'
+import { loadOverview, toast, uiConfirm } from '../../store'
 import { formatDateTime, fromLocalInput, toLocalInput } from '../../utils'
 
 const form = reactive({})
-const dates = reactive({ registration_deadline: '', draw_publication_date: '', competition_start: '' })
+const dates = reactive({ registration_deadline: '', draw_publication_date: '', competition_start: '', football_deadline: '', football_match_date: '', invisibility_deadline: '', invisibility_reveal_open: '', invisibility_reveal_close: '' })
 const state = ref(null)
 const loaded = ref(false)
 const pwd = reactive({ current: '', next: '' })
+const announceBusy = ref(false)
+const voletsAnnounced = ref(false)
 
+async function sendAnnounce() {
+  if (!(await uiConfirm({
+    title: 'Envoyer l’annonce du match de football ?',
+    message: 'Tous les participants déjà inscrits recevront un e-mail leur présentant le match de football DSD vs DPEX.\n\nCet envoi groupé n’est possible qu’une seule fois.',
+    confirmLabel: 'Oui, envoyer à tous'
+  }))) return
+  announceBusy.value = true
+  try {
+    const res = await api.post('/admin/announce-volets', { confirm: true })
+    voletsAnnounced.value = true
+    toast(`Annonce envoyée à ${res.recipients} participant${res.recipients > 1 ? 's' : ''} — distribution en cours.`)
+  } catch (err) {
+    if (/déjà/.test(err.message)) voletsAnnounced.value = true
+    toast(err.message, 'error')
+  } finally { announceBusy.value = false }
+}
+
+const footballClosed = computed({
+  get: () => form.football_closed === 'true',
+  set: (v) => { form.football_closed = v ? 'true' : 'false' }
+})
+const invisibilityClosed = computed({
+  get: () => form.invisibility_closed === 'true',
+  set: (v) => { form.invisibility_closed = v ? 'true' : 'false' }
+})
+const invisibilityEnabled = computed({
+  get: () => form.invisibility_enabled !== 'false',
+  set: (v) => { form.invisibility_enabled = v ? 'true' : 'false' }
+})
 const smtpEnabled = computed({
   get: () => form.smtp_enabled === 'true',
   set: (v) => { form.smtp_enabled = v ? 'true' : 'false' }
@@ -115,6 +209,11 @@ function apply(res) {
   dates.registration_deadline = toLocalInput(res.settings.registration_deadline)
   dates.draw_publication_date = toLocalInput(res.settings.draw_publication_date)
   dates.competition_start = toLocalInput(res.settings.competition_start)
+  dates.football_deadline = toLocalInput(res.settings.football_deadline)
+  dates.football_match_date = toLocalInput(res.settings.football_match_date)
+  dates.invisibility_deadline = toLocalInput(res.settings.invisibility_deadline)
+  dates.invisibility_reveal_open = toLocalInput(res.settings.invisibility_reveal_open)
+  dates.invisibility_reveal_close = toLocalInput(res.settings.invisibility_reveal_close)
   state.value = res.registration
   loaded.value = true
 }
@@ -128,6 +227,11 @@ async function persist(extra = {}) {
       registration_deadline: fromLocalInput(dates.registration_deadline),
       draw_publication_date: fromLocalInput(dates.draw_publication_date),
       competition_start: fromLocalInput(dates.competition_start),
+      football_deadline: fromLocalInput(dates.football_deadline),
+      football_match_date: fromLocalInput(dates.football_match_date),
+      invisibility_deadline: fromLocalInput(dates.invisibility_deadline),
+      invisibility_reveal_open: fromLocalInput(dates.invisibility_reveal_open),
+      invisibility_reveal_close: fromLocalInput(dates.invisibility_reveal_close),
       ...extra
     })
     apply(res)

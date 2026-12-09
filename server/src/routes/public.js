@@ -4,9 +4,11 @@ import {
   isProEmail, isValidEmail, isValidPassword, normalizeEmail, registrationState, signToken, verifyToken
 } from '../utils/helpers.js'
 import { FORMATS, computeStandings, loadGameBoard, saveResult } from '../services/tournament.js'
-import { mailWelcome, mailTeamInvite, mailTeamFormed, mailDraftTurn, mailDraftComplete } from '../services/mailer.js'
+import { mailRegistrationSummary, mailTeamInvite, mailTeamFormed, mailDraftTurn, mailDraftComplete, mailFootballRegistered, mailInvisibilityRegistered } from '../services/mailer.js'
 import { getDraft, draftPick } from '../services/cod.js'
 import { myTeam, formDuoTeam, leaveTeam, teamState } from '../services/teams.js'
+import { footballState, saveFootball, leaveFootball, myFootball, teamLabel, teamRosters } from '../services/football.js'
+import { invisibilityEnabled, invisibilityState, findCollaborator, registerInvisibility, myInvisibility, revealInvisible, updatePreferences, MSG_NOT_ELIGIBLE } from '../services/invisibility.js'
 
 const MODE_LABELS = {
   solo: 'Élimination directe jusqu’au vainqueur',
@@ -14,7 +16,7 @@ const MODE_LABELS = {
   teams: 'Équipes formées par draft après la partie de dispatching, puis élimination directe jusqu’au vainqueur'
 }
 const TZ = process.env.APP_TIMEZONE || 'Africa/Abidjan'
-const PUBLIC_SETTINGS = ['event_title', 'event_tagline', 'event_intro', 'final_date', 'final_location', 'registration_deadline', 'draw_publication_date', 'competition_start']
+const PUBLIC_SETTINGS = ['event_title', 'event_tagline', 'event_intro', 'final_date', 'final_location', 'registration_deadline', 'draw_publication_date', 'competition_start', 'football_deadline', 'football_match_date', 'football_location', 'invisibility_deadline', 'invisibility_gift_date']
 const strictLimit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }
 
 async function activeGames(db = pool) {
@@ -56,10 +58,9 @@ function validateForm(body, { partial = false } = {}) {
   }
   if (!partial) data.email = normalizeEmail(body.email)
   if (!partial && !isValidEmail(data.email)) throw new HttpError(400, 'Adresse e-mail invalide')
-  if (!partial && !isProEmail(data.email)) throw new HttpError(400, 'Seules les adresses professionnelles @gs2e.ci sont acceptÃ©es')
-  if (!data.firstName || !data.lastName) throw new HttpError(400, 'Le nom et le prÃ©nom sont obligatoires')
-  if (!/^[+\d][\d\s.-]{7,}$/.test(data.phone)) throw new HttpError(400, 'NumÃ©ro de tÃ©lÃ©phone invalide')
-  if (!data.gameIds.length) throw new HttpError(400, 'SÃ©lectionnez au moins un jeu')
+  if (!partial && !isProEmail(data.email)) throw new HttpError(400, 'Seules les adresses professionnelles @gs2e.ci sont acceptées')
+  if (!data.firstName || !data.lastName) throw new HttpError(400, 'Le nom et le prénom sont obligatoires')
+  if (!/^[+\d][\d\s.-]{7,}$/.test(data.phone)) throw new HttpError(400, 'Numéro de téléphone invalide')
   return data
 }
 
@@ -67,16 +68,16 @@ async function assertGamesSelectable(db, gameIds, previous = []) {
   const { rows } = await db.query('SELECT id, name, active, draw_status FROM games WHERE id = ANY($1::int[])', [[...new Set([...gameIds, ...previous])]])
   const byId = new Map(rows.map((g) => [g.id, g]))
   for (const id of gameIds) {
-    if (!byId.get(id)?.active && !previous.includes(id)) throw new HttpError(400, 'Un des jeux sÃ©lectionnÃ©s nâ€™est pas disponible')
+    if (!byId.get(id)?.active && !previous.includes(id)) throw new HttpError(400, 'Un des jeux sélectionnés n’est pas disponible')
   }
   const changed = [...gameIds.filter((id) => !previous.includes(id)), ...previous.filter((id) => !gameIds.includes(id))]
   const locked = changed.map((id) => byId.get(id)).filter((g) => g && g.draw_status !== 'none')
-  if (locked.length) throw new HttpError(409, `Le tirage au sort a dÃ©jÃ  Ã©tÃ© effectuÃ© pour : ${locked.map((g) => g.name).join(', ')}`)
+  if (locked.length) throw new HttpError(409, `Le tirage au sort a déjà été effectué pour : ${locked.map((g) => g.name).join(', ')}`)
 }
 
 async function assertOpen(db) {
   const state = registrationState(await getSettings(db))
-  if (!state.open) throw new HttpError(403, 'Les inscriptions sont clÃ´turÃ©es')
+  if (!state.open) throw new HttpError(403, 'Les inscriptions sont clôturées')
 }
 
 async function saveSelection(db, participantId, registrationId, data) {
@@ -98,15 +99,15 @@ async function saveSelection(db, participantId, registrationId, data) {
 function participantFromRequest(request) {
   const token = (request.headers.authorization || '').replace(/^Bearer\s+/i, '')
   const payload = verifyToken(token, 'participant')
-  if (!payload) throw new HttpError(401, 'Session expirÃ©e, veuillez vous identifier Ã  nouveau')
+  if (!payload) throw new HttpError(401, 'Session expirée, veuillez vous identifier à nouveau')
   return payload.pid
 }
 
 async function publishedGame(slug) {
   const { rows } = await pool.query('SELECT * FROM games WHERE slug = $1 AND active', [slug])
   const game = rows[0]
-  if (!game) throw new HttpError(404, 'CompÃ©tition introuvable')
-  if (game.draw_status !== 'published') throw new HttpError(403, 'Le tirage au sort de cette compÃ©tition nâ€™est pas encore publiÃ©')
+  if (!game) throw new HttpError(404, 'Compétition introuvable')
+  if (game.draw_status !== 'published') throw new HttpError(403, 'Le tirage au sort de cette compétition n’est pas encore publié')
   return game
 }
 
@@ -121,6 +122,9 @@ export async function publicRoutes(app) {
     return {
       settings: Object.fromEntries(PUBLIC_SETTINGS.map((k) => [k, settings[k] ?? ''])),
       registration: registrationState(settings),
+      football: footballState(settings),
+      footballRosters: await teamRosters(pool),
+      invisibility: invisibilityEnabled(settings) ? (({ open, deadline, giftDate }) => ({ open, deadline, giftDate }))(invisibilityState(settings)) : null,
       games,
       anyPublished: games.some((g) => g.published),
       participants: stats[0].participants,
@@ -132,19 +136,42 @@ export async function publicRoutes(app) {
   app.post('/registration/check', strictLimit, async (request) => {
     const email = normalizeEmail(request.body?.email)
     if (!isValidEmail(email)) throw new HttpError(400, 'Adresse e-mail invalide')
-    if (!isProEmail(email)) throw new HttpError(400, 'Seules les adresses professionnelles @gs2e.ci sont acceptÃ©es')
+    if (!isProEmail(email)) throw new HttpError(400, 'Seules les adresses professionnelles @gs2e.ci sont acceptées')
     const settings = await getSettings()
     const { rows } = await pool.query('SELECT id FROM participants WHERE email = $1', [email])
-    return { exists: !!rows[0], registration: registrationState(settings) }
+    return {
+      exists: !!rows[0],
+      registration: registrationState(settings),
+      football: footballState(settings),
+      invisibility: invisibilityEnabled(settings) ? { open: invisibilityState(settings).open, eligible: !!(await findCollaborator(pool, email)) } : null
+    }
   })
 
   app.post('/registration', strictLimit, async (request, reply) => {
     const data = validateForm(request.body || {})
     const password = String(request.body?.password || '')
-    if (!isValidPassword(password)) throw new HttpError(400, 'Le mot de passe doit contenir au moins 8 caractÃ¨res')
+    if (!isValidPassword(password)) throw new HttpError(400, 'Le mot de passe doit contenir au moins 8 caractères')
+    // trois volets indépendants : jeux & concours, match de football, jeu d'invisibilité
+    const football = request.body?.football && request.body.football.team ? request.body.football : null
+    // le volet invisibilité accepte les préférences cadeaux dès l'inscription (facultatives)
+    const invisibilityBody = request.body?.invisibility
+    const invisibility = invisibilityBody === true || (invisibilityBody && typeof invisibilityBody === 'object')
+    const invisibilityPrefs = invisibility && typeof invisibilityBody === 'object' ? invisibilityBody.preferences || null : null
+    if (!data.gameIds.length && !football && !invisibility) {
+      throw new HttpError(400, 'Sélectionnez au moins une activité : un jeu, le match de football ou le jeu d’invisibilité')
+    }
     const result = await tx(async (db) => {
-      await assertOpen(db)
-      await assertGamesSelectable(db, data.gameIds)
+      const settings = await getSettings(db)
+      // chaque volet a sa propre échéance : la date limite des jeux ne ferme pas les deux autres
+      if (data.gameIds.length) {
+        await assertOpen(db)
+        await assertGamesSelectable(db, data.gameIds)
+      }
+      if (football && !footballState(settings).open) throw new HttpError(403, 'Les inscriptions au match de football sont closes.')
+      if (invisibility) {
+        if (!invisibilityState(settings).open) throw new HttpError(403, 'Les inscriptions au jeu d’invisibilité sont closes.')
+        if (!(await findCollaborator(db, data.email))) throw new HttpError(403, MSG_NOT_ELIGIBLE)
+      }
       let participant
       try {
         const { rows } = await db.query(
@@ -153,14 +180,37 @@ export async function publicRoutes(app) {
         )
         participant = rows[0]
       } catch (err) {
-        if (err.code === '23505') throw new HttpError(409, 'Cette adresse e-mail est dÃ©jÃ  inscrite. Connectez-vous pour modifier votre inscription.')
+        if (err.code === '23505') throw new HttpError(409, 'Cette adresse e-mail est déjà inscrite. Connectez-vous pour modifier votre inscription.')
         throw err
       }
       const { rows } = await db.query('INSERT INTO registrations(participant_id) VALUES ($1) RETURNING id', [participant.id])
       await saveSelection(db, participant.id, rows[0].id, data)
-      await audit(`participant:${data.email}`, 'registration.create', 'participant', participant.id, { games: data.gameIds }, db)
-      const { rows: gameNames } = await db.query('SELECT name FROM games WHERE id = ANY($1::int[]) ORDER BY sort_order', [data.gameIds])
-      await mailWelcome({ email: data.email, first_name: data.firstName }, gameNames.map((g) => g.name), db)
+      await audit(`participant:${data.email}`, 'registration.create', 'participant', participant.id, { games: data.gameIds, football: !!football, invisibility }, db)
+      const who = { email: data.email, first_name: data.firstName }
+      // UN SEUL e-mail récapitulatif à l'inscription, quelle que soit la combinaison de volets
+      const summary = { gameNames: [], football: null, invisibility }
+      if (data.gameIds.length) {
+        const { rows: gameNames } = await db.query('SELECT name FROM games WHERE id = ANY($1::int[]) ORDER BY sort_order', [data.gameIds])
+        summary.gameNames = gameNames.map((g) => g.name)
+      }
+      if (football) {
+        const saved = await saveFootball(db, participant.id, football, { enforceDeadline: false })
+        summary.football = {
+          teamLabel: teamLabel(saved.sex, saved.team),
+          opponentLabel: teamLabel(saved.sex, saved.team === 'DSD' ? 'DPEX' : 'DSD')
+        }
+      }
+      if (invisibility) {
+        await registerInvisibility(db, participant.id, { enforceDeadline: false })
+        // préférences cadeaux saisies à l'inscription (chaîne vide jamais NULL — contrainte NOT NULL)
+        if (invisibilityPrefs && (invisibilityPrefs.clothingSize || invisibilityPrefs.shoeSize || invisibilityPrefs.wishlist)) {
+          await db.query(
+            `UPDATE invisibility_participants SET clothing_size = $2, shoe_size = $3, wishlist = $4 WHERE participant_id = $1`,
+            [participant.id, cleanText(invisibilityPrefs.clothingSize, 20), cleanText(invisibilityPrefs.shoeSize, 10), cleanText(invisibilityPrefs.wishlist, 1000)]
+          )
+        }
+      }
+      await mailRegistrationSummary(who, summary, db)
       // rattache au nouveau compte les invitations de coéquipier envoyées à son adresse avant son inscription
       await db.query('UPDATE team_invitations SET invitee_id = $1 WHERE invitee_email = $2 AND invitee_id IS NULL', [participant.id, data.email])
       return participant.id
@@ -178,7 +228,7 @@ export async function publicRoutes(app) {
     const settings = await getSettings()
     const { rows } = await pool.query('SELECT id, password_hash FROM participants WHERE email = $1', [email])
     const participant = rows[0]
-    if (!participant) throw new HttpError(404, 'Aucune inscription trouvÃ©e pour cette adresse')
+    if (!participant) throw new HttpError(404, 'Aucune inscription trouvée pour cette adresse')
     if (!participant.password_hash || !(await compareSecret(password, participant.password_hash))) {
       throw new HttpError(401, 'Mot de passe incorrect')
     }
@@ -193,7 +243,7 @@ export async function publicRoutes(app) {
     const pid = participantFromRequest(request)
     const current = String(request.body?.current || '')
     const next = String(request.body?.next || '')
-    if (!isValidPassword(next)) throw new HttpError(400, 'Le nouveau mot de passe doit contenir au moins 8 caractÃ¨res')
+    if (!isValidPassword(next)) throw new HttpError(400, 'Le nouveau mot de passe doit contenir au moins 8 caractères')
     const { rows } = await pool.query('SELECT email, password_hash FROM participants WHERE id = $1', [pid])
     if (!rows[0]) throw new HttpError(404, 'Participant introuvable')
     if (!(await compareSecret(current, rows[0].password_hash))) throw new HttpError(400, 'Mot de passe actuel incorrect')
@@ -208,31 +258,31 @@ export async function publicRoutes(app) {
     return { registration, state: registrationState(await getSettings()) }
   })
 
-  // Suppression du compte par le participant â€” uniquement avant la clÃ´ture des inscriptions
+  // Suppression du compte par le participant — uniquement avant la clôture des inscriptions
   app.delete('/registration/me', strictLimit, async (request) => {
     const pid = participantFromRequest(request)
     await tx(async (db) => {
       await assertOpen(db)
       const { rows } = await db.query('SELECT id, email FROM participants WHERE id = $1', [pid])
       if (!rows[0]) throw new HttpError(404, 'Compte introuvable')
-      // impossible si des rencontres existent dÃ©jÃ  (tirage effectuÃ©) : le forfait prend le relais
+      // impossible si des rencontres existent déjà (tirage effectué) : le forfait prend le relais
       const { rows: engaged } = await db.query(
         'SELECT 1 FROM matches WHERE participant1_id = $1 OR participant2_id = $1 LIMIT 1', [pid]
       )
-      if (engaged.length) throw new HttpError(409, 'Vous Ãªtes dÃ©jÃ  engagÃ© dans un tirage : la suppression est impossible. DÃ©clarez forfait Ã  la place.')
+      if (engaged.length) throw new HttpError(409, 'Vous êtes déjà engagé dans un tirage : la suppression est impossible. Déclarez forfait à la place.')
       await db.query('DELETE FROM participants WHERE id = $1', [pid])
       await audit(`participant:${rows[0].email}`, 'participant.self_delete', 'participant', pid, null, db)
     })
     return { ok: true }
   })
 
-  // Forfait sur un jeu (ou tous) â€” n'efface pas le compte. Uniquement aprÃ¨s la clÃ´ture des inscriptions.
+  // Forfait sur un jeu (ou tous) — n'efface pas le compte. Uniquement après la clôture des inscriptions.
   app.post('/registration/forfeit', strictLimit, async (request) => {
     const pid = participantFromRequest(request)
     const gameId = Number(request.body?.gameId) || null
     const result = await tx(async (db) => {
       const state = registrationState(await getSettings(db))
-      if (state.open) throw new HttpError(403, 'Le forfait nâ€™est possible quâ€™aprÃ¨s la date limite dâ€™inscription. En attendant, modifiez simplement vos jeux depuis Â« Modifier mon inscription Â».')
+      if (state.open) throw new HttpError(403, 'Le forfait n’est possible qu’après la date limite d’inscription. En attendant, modifiez simplement vos jeux depuis « Modifier mon inscription ».')
       const { rows: reg } = await db.query('SELECT id FROM registrations WHERE participant_id = $1', [pid])
       if (!reg[0]) throw new HttpError(404, 'Inscription introuvable')
       const filter = gameId ? 'AND rg.game_id = $2' : ''
@@ -242,14 +292,14 @@ export async function publicRoutes(app) {
          WHERE rg.registration_id = $1 AND NOT rg.forfeited ${filter}`,
         values
       )
-      if (gameId && !targets.length) throw new HttpError(404, 'Jeu introuvable dans vos inscriptions ou dÃ©jÃ  forfait')
+      if (gameId && !targets.length) throw new HttpError(404, 'Jeu introuvable dans vos inscriptions ou déjà forfait')
       let walkovers = 0
       for (const t of targets) {
         await db.query(
           'UPDATE registration_games SET forfeited = TRUE, forfeited_at = NOW() WHERE registration_id = $1 AND game_id = $2',
           [reg[0].id, t.game_id]
         )
-        // tous les matchs non terminÃ©s avec adversaire connu sont perdus par forfait
+        // tous les matchs non terminés avec adversaire connu sont perdus par forfait
         const { rows: open } = await db.query(
           `SELECT m.id, m.participant1_id, m.participant2_id FROM matches m
            WHERE m.game_id = $1 AND m.status IN ('scheduled', 'live', 'postponed') AND NOT m.is_bye
@@ -259,7 +309,7 @@ export async function publicRoutes(app) {
         )
         for (const m of open) {
           const opponent = m.participant1_id === pid ? m.participant2_id : m.participant1_id
-          // si l'adversaire est lui-mÃªme forfait, on laisse l'organisation trancher
+          // si l'adversaire est lui-même forfait, on laisse l'organisation trancher
           const { rows: oppForfeit } = await db.query(
             `SELECT 1 FROM registration_games rg JOIN registrations r ON r.id = rg.registration_id
              WHERE r.participant_id = $1 AND rg.game_id = $2 AND rg.forfeited LIMIT 1`,
@@ -276,7 +326,7 @@ export async function publicRoutes(app) {
     return result
   })
 
-  // Annulation d'un forfait â€” possible uniquement tant que le tirage n'est pas publiÃ©
+  // Annulation d'un forfait — possible uniquement tant que le tirage n'est pas publié
   app.post('/registration/forfeit/cancel', strictLimit, async (request) => {
     const pid = participantFromRequest(request)
     const gameId = Number(request.body?.gameId)
@@ -288,8 +338,8 @@ export async function publicRoutes(app) {
          WHERE r.participant_id = $1 AND rg.game_id = $2 AND rg.forfeited`,
         [pid, gameId]
       )
-      if (!rows[0]) throw new HttpError(404, 'Aucun forfait Ã  annuler pour ce jeu')
-      if (rows[0].draw_status !== 'none') throw new HttpError(409, 'Le tirage a dÃ©jÃ  eu lieu : le forfait est dÃ©finitif. Contactez lâ€™organisation.')
+      if (!rows[0]) throw new HttpError(404, 'Aucun forfait à annuler pour ce jeu')
+      if (rows[0].draw_status !== 'none') throw new HttpError(409, 'Le tirage a déjà eu lieu : le forfait est définitif. Contactez l’organisation.')
       await db.query(
         `UPDATE registration_games SET forfeited = FALSE, forfeited_at = NULL
          WHERE registration_id = (SELECT id FROM registrations WHERE participant_id = $1) AND game_id = $2`,
@@ -300,7 +350,7 @@ export async function publicRoutes(app) {
     return { ok: true }
   })
 
-  // ---------- CoÃ©quipier (jeux en duo : babifoot) ----------
+  // ---------- Coéquipier (jeux en duo : babifoot) ----------
 
   async function assertDuoGame(db, pid, gameId) {
     const { rows } = await db.query(
@@ -310,11 +360,11 @@ export async function publicRoutes(app) {
        WHERE g.id = $1 AND r.participant_id = $2 AND g.game_mode = 'duo'`,
       [gameId, pid]
     )
-    if (!rows[0]) throw new HttpError(404, 'Vous nâ€™Ãªtes pas inscrit Ã  ce jeu en Ã©quipe')
+    if (!rows[0]) throw new HttpError(404, 'Vous n’êtes pas inscrit à ce jeu en équipe')
     return rows[0]
   }
 
-  // Ã©tat coÃ©quipier : mon Ã©quipe, invitations reÃ§ues/envoyÃ©es, participants disponibles
+  // état coéquipier : mon équipe, invitations reçues/envoyées, participants disponibles
   app.get('/registration/team/:gameId', async (request) => {
     const pid = participantFromRequest(request)
     const gameId = Number(request.params.gameId)
@@ -324,7 +374,7 @@ export async function publicRoutes(app) {
     return { game: { id: game.id, name: game.name }, me: { email: me.email }, ...state }
   })
 
-  // inviter un coÃ©quipier â€” par id (dÃ©jÃ  inscrit) ou par e-mail (pas encore inscrit)
+  // inviter un coéquipier — par id (déjà inscrit) ou par e-mail (pas encore inscrit)
   app.post('/registration/team/invite', strictLimit, async (request) => {
     const pid = participantFromRequest(request)
     const gameId = Number(request.body?.gameId)
@@ -335,7 +385,7 @@ export async function publicRoutes(app) {
       await assertOpen(db)
       const game = await assertDuoGame(db, pid, gameId)
       const existing = await myTeam(db, gameId, pid)
-      if (existing) throw new HttpError(409, 'Vous avez dÃ©jÃ  un coÃ©quipier. Quittez dâ€™abord votre Ã©quipe pour en changer.')
+      if (existing) throw new HttpError(409, 'Vous avez déjà un coéquipier. Quittez d’abord votre équipe pour en changer.')
       let invitee = null
       if (targetId) {
         const { rows } = await db.query(
@@ -346,14 +396,14 @@ export async function publicRoutes(app) {
           [gameId, targetId]
         )
         invitee = rows[0]
-        if (!invitee) throw new HttpError(404, 'Ce participant nâ€™est pas inscrit Ã  cette discipline')
-        if (invitee.id === pid) throw new HttpError(400, 'Vous ne pouvez pas vous inviter vous-mÃªme')
+        if (!invitee) throw new HttpError(404, 'Ce participant n’est pas inscrit à cette discipline')
+        if (invitee.id === pid) throw new HttpError(400, 'Vous ne pouvez pas vous inviter vous-même')
         const mateTeam = await myTeam(db, gameId, invitee.id)
-        if (mateTeam) throw new HttpError(409, 'Ce participant fait dÃ©jÃ  partie dâ€™une Ã©quipe')
+        if (mateTeam) throw new HttpError(409, 'Ce participant fait déjà partie d’une équipe')
       }
       const email = invitee ? invitee.email : targetEmail
-      if (!targetId && !isProEmail(email)) throw new HttpError(400, 'Lâ€™e-mail du coÃ©quipier doit Ãªtre une adresse professionnelle @gs2e.ci')
-      // si l'e-mail appartient Ã  un inscrit de la discipline, on lie l'invitation Ã  son compte :
+      if (!targetId && !isProEmail(email)) throw new HttpError(400, 'L’e-mail du coéquipier doit être une adresse professionnelle @gs2e.ci')
+      // si l'e-mail appartient à un inscrit de la discipline, on lie l'invitation à son compte :
       // elle devient visible dans son espace et il pourra l'accepter directement
       if (!invitee) {
         const { rows } = await db.query(
@@ -366,12 +416,12 @@ export async function publicRoutes(app) {
         if (rows[0]) {
           invitee = rows[0]
           const mateTeam = await myTeam(db, gameId, invitee.id)
-          if (mateTeam) throw new HttpError(409, 'Ce participant fait dÃ©jÃ  partie dâ€™une Ã©quipe')
+          if (mateTeam) throw new HttpError(409, 'Ce participant fait déjà partie d’une équipe')
         }
       }
       const { rows: [me] } = await db.query('SELECT first_name, last_name, email FROM participants WHERE id = $1', [pid])
-      if (email === me.email) throw new HttpError(400, 'Vous ne pouvez pas vous inviter vous-mÃªme')
-      // une seule invitation sortante Ã  la fois
+      if (email === me.email) throw new HttpError(400, 'Vous ne pouvez pas vous inviter vous-même')
+      // une seule invitation sortante à la fois
       await db.query(
         `UPDATE team_invitations SET status = 'cancelled', responded_at = NOW()
          WHERE game_id = $1 AND inviter_id = $2 AND status = 'pending'`,
@@ -384,7 +434,7 @@ export async function publicRoutes(app) {
          RETURNING id`,
         [gameId, pid, invitee?.id || null, email]
       )
-      // rÃ©ciprocitÃ© : si l'invitÃ© m'avait dÃ©jÃ  invitÃ© â†’ Ã©quipe formÃ©e automatiquement
+      // réciprocité : si l'invité m'avait déjà invité → équipe formée automatiquement
       let team = null
       if (invitee) {
         const { rows: mutual } = await db.query(
@@ -411,7 +461,7 @@ export async function publicRoutes(app) {
     })
   })
 
-  // accepter une invitation reÃ§ue
+  // accepter une invitation reçue
   app.post('/registration/team/accept', strictLimit, async (request) => {
     const pid = participantFromRequest(request)
     const invitationId = Number(request.body?.invitationId)
@@ -421,9 +471,9 @@ export async function publicRoutes(app) {
         `SELECT * FROM team_invitations WHERE id = $1 AND status = 'pending' AND (invitee_id = $2 OR invitee_email = (SELECT email FROM participants WHERE id = $2))`,
         [invitationId, pid]
       )
-      if (!inv) throw new HttpError(404, 'Invitation introuvable ou dÃ©jÃ  traitÃ©e')
-      if (await myTeam(db, inv.game_id, pid)) throw new HttpError(409, 'Vous avez dÃ©jÃ  un coÃ©quipier')
-      if (await myTeam(db, inv.game_id, inv.inviter_id)) throw new HttpError(409, 'Ce participant a dÃ©jÃ  formÃ© une Ã©quipe')
+      if (!inv) throw new HttpError(404, 'Invitation introuvable ou déjà traitée')
+      if (await myTeam(db, inv.game_id, pid)) throw new HttpError(409, 'Vous avez déjà un coéquipier')
+      if (await myTeam(db, inv.game_id, inv.inviter_id)) throw new HttpError(409, 'Ce participant a déjà formé une équipe')
       const team = await formDuoTeam(db, inv.game_id, inv.inviter_id, pid)
       const { rows: members } = await db.query(
         `SELECT p.id, p.email, p.first_name, TRIM(p.first_name || ' ' || p.last_name) AS name FROM participants p WHERE p.id = ANY($1)`,
@@ -436,7 +486,7 @@ export async function publicRoutes(app) {
     })
   })
 
-  // refuser une invitation reÃ§ue
+  // refuser une invitation reçue
   app.post('/registration/team/decline', strictLimit, async (request) => {
     const pid = participantFromRequest(request)
     const invitationId = Number(request.body?.invitationId)
@@ -445,11 +495,11 @@ export async function publicRoutes(app) {
        WHERE id = $1 AND status = 'pending' AND (invitee_id = $2 OR invitee_email = (SELECT email FROM participants WHERE id = $2))`,
       [invitationId, pid]
     )
-    if (!rowCount) throw new HttpError(404, 'Invitation introuvable ou dÃ©jÃ  traitÃ©e')
+    if (!rowCount) throw new HttpError(404, 'Invitation introuvable ou déjà traitée')
     return { ok: true }
   })
 
-  // annuler une invitation envoyÃ©e
+  // annuler une invitation envoyée
   app.post('/registration/team/cancel-invite', strictLimit, async (request) => {
     const pid = participantFromRequest(request)
     const invitationId = Number(request.body?.invitationId)
@@ -462,7 +512,7 @@ export async function publicRoutes(app) {
     return { ok: true }
   })
 
-  // quitter son Ã©quipe (changement de coÃ©quipier) â€” avant la date limite
+  // quitter son équipe (changement de coéquipier) — avant la date limite
   app.post('/registration/team/leave', strictLimit, async (request) => {
     const pid = participantFromRequest(request)
     const gameId = Number(request.body?.gameId)
@@ -474,9 +524,9 @@ export async function publicRoutes(app) {
     return { ok: true }
   })
 
-  // ---------- Draft Call of Duty (cÃ´tÃ© participant) ----------
+  // ---------- Draft Call of Duty (côté participant) ----------
 
-  // Ã©tat de la draft pour le participant connectÃ© (hÃ´te ou simple joueur)
+  // état de la draft pour le participant connecté (hôte ou simple joueur)
   app.get('/registration/cod/:gameId', async (request) => {
     const pid = participantFromRequest(request)
     const gameId = Number(request.params.gameId)
@@ -485,7 +535,7 @@ export async function publicRoutes(app) {
        WHERE r.participant_id = $1 AND rg.game_id = $2`,
       [pid, gameId]
     )
-    if (!reg) throw new HttpError(404, 'Vous nâ€™Ãªtes pas inscrit Ã  cette discipline')
+    if (!reg) throw new HttpError(404, 'Vous n’êtes pas inscrit à cette discipline')
     const draft = await getDraft(pool, gameId)
     if (!draft) return { draft: null }
     const isHost = draft.hosts.some((h) => h.id === pid)
@@ -509,7 +559,7 @@ export async function publicRoutes(app) {
     }
   })
 
-  // l'hÃ´te choisit un coÃ©quipier Ã  son tour
+  // l'hôte choisit un coéquipier à son tour
   app.post('/registration/cod/pick', strictLimit, async (request) => {
     const pid = participantFromRequest(request)
     const gameId = Number(request.body?.gameId)
@@ -524,7 +574,7 @@ export async function publicRoutes(app) {
         if (host) await mailDraftTurn(host, game.name, db).catch(() => {})
       }
       if (r.done) {
-        // fin de draft : tous les membres sont notifiÃ©s de leur Ã©quipe
+        // fin de draft : tous les membres sont notifiés de leur équipe
         const { rows: teams } = await db.query(
           `SELECT t.name, t.captain_id, tm.participant_id, p.email, p.first_name,
                   TRIM(h.first_name || ' ' || h.last_name) AS host_name
@@ -610,7 +660,7 @@ export async function publicRoutes(app) {
         }
       }
 
-      // Statut du participant dans la compÃ©tition
+      // Statut du participant dans la compétition
       const finishedReal = mine.filter((m) => !m.is_bye && m.status === 'finished')
       const knockoutLoss = finishedReal.some((m) => m.phase_kind === 'knockout' && m.outcome === 'loss')
       const finalMatch = board.bracket[board.bracket.length - 1]?.matches?.[0]
@@ -670,6 +720,12 @@ export async function publicRoutes(app) {
       await assertOpen(db)
       const current = await loadRegistration(pid, db)
       if (!current) throw new HttpError(404, 'Inscription introuvable')
+      if (!data.gameIds.length) {
+        const { rows: other } = await db.query(
+          'SELECT 1 FROM football_registrations WHERE participant_id = $1 UNION SELECT 1 FROM invisibility_participants WHERE participant_id = $1', [pid]
+        )
+        if (!other.length) throw new HttpError(400, 'Sélectionnez au moins un jeu')
+      }
       await assertGamesSelectable(db, data.gameIds, current.game_ids)
       await db.query(
         'UPDATE participants SET first_name = $1, last_name = $2, phone = $3, updated_at = NOW() WHERE id = $4',
@@ -680,6 +736,80 @@ export async function publicRoutes(app) {
       await audit(`participant:${current.email}`, 'registration.update', 'participant', pid, { games: data.gameIds }, db)
     })
     return { registration: await loadRegistration(pid) }
+  })
+
+  // ---------------------------------------------------------------------------
+  // Match de football DSD vs DPEX — listes visibles uniquement par les inscrits
+  // ---------------------------------------------------------------------------
+  app.get('/registration/football', async (request) => myFootball(pool, participantFromRequest(request)))
+
+  app.put('/registration/football', strictLimit, async (request) => {
+    const pid = participantFromRequest(request)
+    await tx(async (db) => {
+      const saved = await saveFootball(db, pid, request.body)
+      const { rows: [me] } = await db.query('SELECT email, first_name FROM participants WHERE id = $1', [pid])
+      await audit(`participant:${me.email}`, saved.created ? 'football.register' : 'football.update', 'participant', pid, { team: saved.team, sex: saved.sex }, db)
+      if (saved.created) {
+        await mailFootballRegistered(me, teamLabel(saved.sex, saved.team), teamLabel(saved.sex, saved.team === 'DSD' ? 'DPEX' : 'DSD'), db)
+      }
+    })
+    return myFootball(pool, pid)
+  })
+
+  app.delete('/registration/football', strictLimit, async (request) => {
+    const pid = participantFromRequest(request)
+    await tx(async (db) => {
+      await leaveFootball(db, pid)
+      const { rows: [me] } = await db.query('SELECT email FROM participants WHERE id = $1', [pid])
+      await audit(`participant:${me.email}`, 'football.leave', 'participant', pid, null, db)
+    })
+    return { ok: true }
+  })
+
+  // ---------------------------------------------------------------------------
+  // Jeu d'invisibilité — un participant ne voit jamais que sa propre correspondance
+  // Tant que le volet est masqué (invisibility_enabled=false), tout est inaccessible
+  // ---------------------------------------------------------------------------
+  const assertInvisibilityVisible = async () => {
+    if (!invisibilityEnabled(await getSettings())) throw new HttpError(404, 'Ce volet n’est pas disponible.')
+  }
+
+  app.get('/registration/invisibility', async (request) => {
+    await assertInvisibilityVisible()
+    return myInvisibility(pool, participantFromRequest(request))
+  })
+
+  app.post('/registration/invisibility', strictLimit, async (request) => {
+    await assertInvisibilityVisible()
+    const pid = participantFromRequest(request)
+    const result = await tx(async (db) => {
+      const res = await registerInvisibility(db, pid)
+      const { rows: [me] } = await db.query('SELECT email, first_name FROM participants WHERE id = $1', [pid])
+      await audit(`participant:${me.email}`, 'invisibility.register', 'participant', pid, null, db)
+      await mailInvisibilityRegistered(me, db)
+      return res
+    })
+    return { ...result, ...(await myInvisibility(pool, pid)) }
+  })
+
+  app.put('/registration/invisibility/preferences', strictLimit, async (request) => {
+    await assertInvisibilityVisible()
+    const pid = participantFromRequest(request)
+    await updatePreferences(pool, pid, request.body)
+    return myInvisibility(pool, pid)
+  })
+
+  // révèle la correspondance préattribuée — aucun nouveau tirage n'est jamais calculé ici
+  app.post('/registration/invisibility/reveal', strictLimit, async (request) => {
+    await assertInvisibilityVisible()
+    const pid = participantFromRequest(request)
+    const result = await revealInvisible(pool, pid)
+    if (!result.alreadyRevealed) {
+      const { rows: [me] } = await pool.query('SELECT email FROM participants WHERE id = $1', [pid])
+      // journalisation sans donnée personnelle sur le bénéficiaire
+      await audit(`participant:${me.email}`, 'invisibility.reveal', 'participant', pid)
+    }
+    return result
   })
 
   app.get('/competitions', async () => {

@@ -29,6 +29,15 @@ export async function runSchedulerTick(log = console) {
     await deliverPending()
     await mailMatchReminder()
     const settings = await getSettings()
+    // jeu d'invisibilité : annonce automatique (une seule fois) quand la découverte s'ouvre à la date programmée
+    if (settings.invisibility_enabled !== 'false' && settings.invisibility_reveal_open && settings.invisibility_announced !== 'true' && new Date() >= new Date(settings.invisibility_reveal_open)) {
+      const { rows: [batch] } = await pool.query('SELECT id FROM draw_batches LIMIT 1')
+      if (batch) {
+        const { announceRevealOpen } = await import('../routes/admin-extras.js')
+        const n = await announceRevealOpen()
+        done.push(`ouverture invisibilité annoncée ×${n}`)
+      }
+    }
     if (settings.competition_start) {
       const start = new Date(settings.competition_start)
       const daysLeft = Math.ceil((start.getTime() - Date.now()) / 86400000)

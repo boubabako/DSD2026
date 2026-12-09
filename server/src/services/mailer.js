@@ -61,13 +61,13 @@ const fmtDate = (v) => (v ? new Intl.DateTimeFormat('fr-FR', { weekday: 'long', 
 const fmtDateTime = (v) => (v ? new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(v)) : '')
 
 function template(title, lines, settings) {
+  const personalGreeting = String(lines[0] || '').trimStart().startsWith('Bonjour')
   const intro = [
-    `Bonjour,`,
-    ``,
+    ...(personalGreeting ? [] : [`Bonjour,`, ``]),
     ...lines,
     ``,
     `—`,
-    `${settings.event_title || 'Festivités DSD 2026'}`,
+    `${settings.event_title || 'Festivités TORONTO 2026'}`,
     `Rendez-vous le ${fmtDate(settings.final_date || '2026-12-30')} pour la grande finale.`
   ]
   return intro.join('\n')
@@ -123,7 +123,7 @@ export async function deliver(id) {
       return 'deferred'
     }
   }
-  const from = settings.resend_from || settings.smtp_from || 'DSD GAME 2026 <no-reply@jaguarsunsa.com>'
+  const from = settings.resend_from || settings.smtp_from || 'TORONTO GAME 2026 <no-reply@jaguarsunsa.com>'
   try {
     if (settings.resend_api_key) {
       // priorité à Resend si la clé est configurée
@@ -166,6 +166,54 @@ export async function deliverPending(limit = 20) {
 
 // ---------- Emails métier ----------
 
+// E-mail UNIQUE envoyé à l'inscription : récapitule tous les volets choisis, sans aucun lien
+export async function mailRegistrationSummary(participant, { gameNames = [], football = null, invisibility = false }, db = pool) {
+  const settings = await getSettings(db)
+  const lines = [
+    `Félicitations ${participant.first_name} ! Votre inscription est confirmée.`,
+    ``
+  ]
+  if (gameNames.length) {
+    lines.push(
+      `JEUX & CONCOURS`,
+      `Vos disciplines : ${gameNames.join(', ')}.`,
+      `Vous pouvez modifier vos disciplines jusqu'au ${fmtDateTime(settings.registration_deadline)}.`,
+      `Début des compétitions : ${fmtDate(settings.competition_start)}.`,
+      ``
+    )
+  }
+  if (football) {
+    lines.push(
+      `MATCH DE FOOTBALL DSD vs DPEX`,
+      `Vous jouez avec l'équipe ${football.teamLabel}, face à ${football.opponentLabel}.`,
+      `Coup d'envoi : ${fmtDateTime(settings.football_match_date)}.`,
+      settings.football_location ? `Lieu : ${settings.football_location}.` : '',
+      `Modification ou désinscription possibles jusqu'au ${fmtDateTime(settings.football_deadline)}.`,
+      ``
+    )
+  }
+  if (invisibility) {
+    lines.push(
+      `JEU D'INVISIBILITÉ`,
+      `Votre identité a été vérifiée : vous participez au jeu d'invisibilité.`,
+      `Dès l'ouverture des tirages, connectez-vous à votre espace personnel et cliquez sur « Tirer mon invisible » pour découvrir la personne à qui vous offrirez un cadeau.`,
+      `Pensez aussi à renseigner votre taille de vêtement, votre pointure et vos idées de cadeaux : elles aideront la personne qui vous a tiré !`,
+      `Distribution des cadeaux : ${fmtDate(settings.invisibility_gift_date)}.`,
+      ``
+    )
+  }
+  lines.push(
+    `Votre mot de passe vous permet de vous connecter à tout moment à votre espace personnel sur la plateforme pour suivre vos activités, les tirages, les calendriers et les résultats.`
+  )
+  await queueEmail({
+    to: participant.email,
+    type: 'registration',
+    priority: 2,
+    subject: `Inscription confirmée — ${settings.event_title || 'Festivités TORONTO 2026'}`,
+    body: template('Inscription confirmée', lines.filter((l, i, a) => l !== '' || a[i - 1] !== ''), settings)
+  }, db)
+}
+
 export async function mailWelcome(participant, gameNames, db = pool) {
   const settings = await getSettings(db)
   const deadline = fmtDateTime(settings.registration_deadline)
@@ -174,7 +222,7 @@ export async function mailWelcome(participant, gameNames, db = pool) {
     to: participant.email,
     type: 'registration',
     priority: 2,
-    subject: `Inscription confirmée — ${settings.event_title || 'Festivités DSD 2026'}`,
+    subject: `Inscription confirmée — ${settings.event_title || 'Festivités TORONTO 2026'}`,
     body: template('Inscription confirmée', [
       `Félicitations ${participant.first_name} ! Votre inscription est confirmée.`,
       ``,
@@ -194,7 +242,7 @@ export async function mailPasswordReset(participant, newPassword, db = pool) {
     to: participant.email,
     type: 'password',
     priority: 1,
-    subject: `Votre nouveau mot de passe — ${settings.event_title || 'Festivités DSD 2026'}`,
+    subject: `Votre nouveau mot de passe — ${settings.event_title || 'Festivités TORONTO 2026'}`,
     body: template('Nouveau mot de passe', [
       `Bonjour ${participant.first_name},`,
       ``,
@@ -300,7 +348,7 @@ export async function mailCompetitionReminder(daysLeft, db = pool) {
       body: template('Les compétitions approchent', [
         `Bonjour ${p.first_name},`,
         ``,
-        `Les compétitions des festivités DSD 2026 commencent ${daysLeft <= 1 ? 'DEMAIN' : `dans ${daysLeft} jours`} (${start}) !`,
+        `Les compétitions des festivités TORONTO 2026 commencent ${daysLeft <= 1 ? 'DEMAIN' : `dans ${daysLeft} jours`} (${start}) !`,
         ``,
         `Consultez votre espace participant pour vérifier vos horaires de jeu, vos adversaires et les lieux des rencontres.`,
         ``,
@@ -371,7 +419,7 @@ export async function mailTeamInvite(inviter, inviteeEmail, inviteeFirstName, ga
     body: template('Invitation en équipe', [
       `Bonjour${inviteeFirstName ? ' ' + inviteeFirstName : ''},`,
       ``,
-      `${inviter.first_name} ${inviter.last_name} vous invite à former une équipe de babifoot pour ${settings.event_title || 'les festivités DSD 2026'}.`,
+      `${inviter.first_name} ${inviter.last_name} vous invite à former une équipe de babifoot pour ${settings.event_title || 'les festivités TORONTO 2026'}.`,
       ``,
       `Connectez-vous à votre espace participant (ou inscrivez-vous si ce n'est pas encore fait) pour accepter ou décliner cette invitation.`,
       `Attention : vous ne pourrez faire équipe qu'avec une seule personne.`
@@ -467,4 +515,111 @@ export async function mailTeammateReminder(participant, db = pool) {
       `Connectez-vous vite à votre espace participant pour inviter ou accepter un coéquipier !`
     ], settings)
   }, db)
+}
+
+
+// ---------------------------------------------------------------------------
+// Volets football et jeu d'invisibilité
+// (aucun e-mail ne contient jamais le nom du collègue attribué)
+// ---------------------------------------------------------------------------
+const APP_URL = (process.env.APP_URL || 'https://dsd2026.netlify.app').replace(/\/$/, '')
+const SPACE_URL = `${APP_URL}/espace`
+
+export async function mailFootballRegistered(participant, teamLabel, opponentLabel, db = pool) {
+  const settings = await getSettings(db)
+  await queueEmail({
+    to: participant.email,
+    type: 'registration',
+    priority: 2,
+    subject: `Inscription confirmée - Match de football DSD vs DPEX`,
+    body: template('Match de football', [
+      `Bonjour ${participant.first_name},`,
+      ``,
+      `Ton inscription au match de football est confirmée : tu joues avec l'équipe ${teamLabel}, face à ${opponentLabel}.`,
+      ``,
+      `Coup d'envoi : ${fmtDateTime(settings.football_match_date)}.`,
+      settings.football_location ? `Lieu : ${settings.football_location}.` : '',
+      ``,
+      `Tu peux modifier ton équipe ou te désinscrire jusqu'au ${fmtDateTime(settings.football_deadline)}.`,
+      `Rendez-vous sur la plateforme, dans votre espace personnel.`
+    ].filter((l, i, a) => l !== '' || a[i - 1] !== ''), settings)
+  }, db)
+}
+
+export async function mailInvisibilityRegistered(participant, db = pool) {
+  const settings = await getSettings(db)
+  await queueEmail({
+    to: participant.email,
+    type: 'registration',
+    priority: 2,
+    subject: `Bienvenue dans le jeu d'invisibilité !`,
+    body: template('Jeu d’invisibilité', [
+      `Bonjour ${participant.first_name},`,
+      ``,
+      `Ton identité a été vérifiée : tu participes au jeu d'invisibilité.`,
+      ``,
+      `Dès l'ouverture des tirages, rends-toi dans ton espace personnel et clique sur « Tirer mon invisible » pour découvrir la personne à qui tu offriras un cadeau.`,
+      `Pense aussi à renseigner ta taille de vêtement, ta pointure et tes idées de cadeaux : elles aideront la personne qui t'a tiré !`,
+      ``,
+      `Distribution des cadeaux : ${fmtDate(settings.invisibility_gift_date)}.`,
+      `Rendez-vous sur la plateforme, dans votre espace personnel.`
+    ], settings)
+  }, db)
+}
+
+// Annonce de l'ouverture de la découverte aux inscrits qui n'ont pas encore révélé leur invisible
+export async function mailInvisibilityRevealOpen(db = pool) {
+  const settings = await getSettings(db)
+  const { rows } = await db.query(
+    `SELECT p.email, p.first_name FROM invisibility_participants ip
+     JOIN participants p ON p.id = ip.participant_id WHERE ip.revealed_at IS NULL`
+  )
+  for (const p of rows) {
+    await queueEmail({
+      to: p.email,
+      type: 'reminder',
+      priority: 4,
+      subject: `Les tirages du jeu d'invisibilité sont ouverts !`,
+      body: template('Jeu d’invisibilité', [
+        `Bonjour ${p.first_name},`,
+        ``,
+        `Le grand moment est arrivé : la découverte des invisibles est ouverte !`,
+        `Connecte-toi à ton espace personnel et clique sur « Tirer mon invisible » pour découvrir à qui tu offriras un cadeau.`,
+        ``,
+        `Distribution des cadeaux : ${fmtDate(settings.invisibility_gift_date)}.`,
+        `Rendez-vous sur la plateforme, dans votre espace personnel.`
+      ], settings)
+    }, db)
+  }
+  return rows.length
+}
+
+// Annonce post-déploiement : informe tous les participants du match de football (sans lien)
+export async function mailNewVoletsAnnouncement(db = pool) {
+  const settings = await getSettings(db)
+  const { rows } = await db.query(`SELECT email, first_name FROM participants ORDER BY id`)
+  for (const p of rows) {
+    await queueEmail({
+      to: p.email,
+      type: 'info',
+      priority: 4,
+      subject: `Nouveauté sur la plateforme : le match de football DSD vs DPEX !`,
+      body: template('Nouvelle activité', [
+        `Bonjour ${p.first_name},`,
+        ``,
+        `La plateforme des festivités s'enrichit d'une nouvelle activité, indépendante des jeux et concours :`,
+        ``,
+        `LE MATCH DE FOOTBALL DSD vs DPEX — hommes et femmes. Le grand match de fin d'année oppose les départements DSD et DPEX : choisissez votre équipe et votre catégorie, et venez défendre vos couleurs !`,
+        ``,
+        `Coup d'envoi : ${fmtDateTime(settings.football_match_date)}.`,
+        settings.football_location ? `Lieu : ${settings.football_location}.` : '',
+        `Inscriptions jusqu'au ${fmtDateTime(settings.football_deadline)}.`,
+        ``,
+        `Pour participer, connectez-vous à votre espace personnel sur la plateforme avec votre adresse e-mail et votre mot de passe : l'activité vous y attend, et vous pouvez la rejoindre sans recréer de compte.`,
+        ``,
+        `Vos inscriptions aux jeux et concours ne sont pas affectées.`
+      ].filter((l, i, a) => l !== '' || a[i - 1] !== ''), settings)
+    }, db)
+  }
+  return rows.length
 }

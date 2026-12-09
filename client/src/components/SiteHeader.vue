@@ -6,7 +6,7 @@
           <GameIcon name="trophy" cls="h-5 w-5" />
         </span>
         <span class="leading-tight">
-          <span class="block font-display text-lg font-extrabold">DSD <span class="text-flame">2026</span></span>
+          <span class="block font-display text-lg font-extrabold">TORONTO <span class="text-flame">2026</span></span>
           <span class="hidden text-[11px] font-semibold uppercase tracking-widest text-forest/50 sm:block">Festivités de fin d’année</span>
         </span>
       </RouterLink>

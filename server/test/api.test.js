@@ -58,7 +58,7 @@ const people = Array.from({ length: 9 }, (_, i) => ({
 const PASSWORD = 'motdepasse2026'
 let games = {}
 
-console.log('Tests API DSD 2026')
+console.log('Tests API TORONTO 2026')
 
 await test('overview publique : 10 jeux par défaut (dont SCRABBLE, 8 AMÉRICAIN, DAMES), inscriptions ouvertes', async () => {
   await pool.query("UPDATE settings SET value = '2099-01-01T00:00:00.000Z' WHERE key = 'registration_deadline'")
@@ -402,8 +402,22 @@ await test('forfait : interdit avant la clôture, matchs perdus automatiquement 
   // forfait annulable avant tirage : joueur 5 inscrit sur ludo (tirage réinitialisé plus tôt)
   assert.equal((await call('POST', '/registration/forfeit', { gameId: games.ludo.id }, { authorization: `Bearer ${r5.body.token}` })).status, 200)
   assert.equal((await call('POST', '/registration/forfeit/cancel', { gameId: games.ludo.id }, { authorization: `Bearer ${r5.body.token}` })).status, 200, 'annulation possible avant tirage')
-  // forfait général (tous jeux)
-  const all = await call('POST', '/registration/forfeit', {}, { authorization: `Bearer ${players[1].token}` })
+  // forfait général (tous jeux) — on choisit un joueur ayant une rencontre ouverte avec adversaire connu
+  // qui n'implique PAS le joueur 1 : sinon le résultat dépendrait du tirage au sort (test non déterministe)
+  const { rows: ids } = await pool.query("SELECT id, email FROM participants WHERE email LIKE 'forfait%@gs2e.ci'")
+  const idOf = new Map(ids.map((r) => [r.email, r.id]))
+  const ourIds = players.map((p) => idOf.get(p.email))
+  const { rows: openMatches } = await pool.query(
+    `SELECT participant1_id, participant2_id FROM matches
+     WHERE game_id = $1 AND status IN ('scheduled', 'live') AND NOT is_bye
+       AND participant1_id IS NOT NULL AND participant2_id IS NOT NULL`,
+    [games.scrabble.id]
+  )
+  const p1 = idOf.get(players[0].email)
+  const candidates = ourIds.filter((id) => id !== p1 && openMatches.some((m) => (m.participant1_id === id || m.participant2_id === id) && m.participant1_id !== p1 && m.participant2_id !== p1))
+  assert.ok(candidates.length, 'un joueur avec rencontre ouverte indépendante existe')
+  const candidate = players.find((p) => idOf.get(p.email) === candidates[0])
+  const all = await call('POST', '/registration/forfeit', {}, { authorization: `Bearer ${candidate.token}` })
   assert.equal(all.status, 200)
   assert.ok(all.body.walkovers > 0)
   // suppression bloquée après la deadline même sans match

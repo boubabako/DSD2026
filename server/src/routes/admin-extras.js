@@ -1,0 +1,189 @@
+// Administration des volets « Jeu d'invisibilité » et « Match de football ».
+// Enregistré à l'intérieur de adminRoutes : hérite donc du contrôle d'accès administrateur.
+import { pool, tx } from '../db.js'
+import { HttpError, audit, getSettings, notify } from '../utils/helpers.js'
+import {
+  parseCollaboratorsFile, commitCollaborators, generateDraw, verifyDraw, adminReport, exportWorkbook, activeBatch
+} from '../services/invisibility.js'
+import {
+  teamRosters, footballMatches, footballState, movePlayer, updateMatch, footballMoves, exportRosters, teamLabel
+} from '../services/football.js'
+import { mailInvisibilityRevealOpen, mailNewVoletsAnnouncement } from '../services/mailer.js'
+
+const MAX_FILE_BYTES = 10 * 1024 * 1024
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+// le fichier est transmis en base64 dans un JSON (pas de dépendance multipart supplémentaire)
+function decodeUpload(body) {
+  const filename = String(body?.filename || '').trim()
+  const content = String(body?.content || '').replace(/^data:[^,]*,/, '')
+  if (!filename || !content) throw new HttpError(400, 'Sélectionne un fichier Excel à importer.')
+  if (!/\.(xlsx|xls|csv)$/i.test(filename)) throw new HttpError(400, 'Formats acceptés : .xlsx (recommandé) ou .csv')
+  const buffer = Buffer.from(content, 'base64')
+  if (!buffer.length) throw new HttpError(400, 'Fichier vide.')
+  if (buffer.length > MAX_FILE_BYTES) throw new HttpError(413, 'Fichier trop volumineux (10 Mo maximum).')
+  return { filename, buffer }
+}
+
+function sendXlsx(reply, buffer, filename) {
+  reply.header('Content-Type', XLSX_TYPE)
+  reply.header('Content-Disposition', `attachment; filename="${filename}"`)
+  return reply.send(Buffer.from(buffer))
+}
+
+export async function announceRevealOpen(db = pool) {
+  const sent = await mailInvisibilityRevealOpen(db)
+  await notify({
+    type: 'info',
+    title: 'Jeu d’invisibilité : les tirages sont ouverts !',
+    message: 'Connecte-toi à ton espace et clique sur « Tirer mon invisible » pour découvrir à qui tu offriras un cadeau.'
+  }, db)
+  await db.query("INSERT INTO settings(key, value) VALUES ('invisibility_announced', 'true') ON CONFLICT (key) DO UPDATE SET value = 'true'")
+  return sent
+}
+
+export async function adminExtrasRoutes(app, { actor }) {
+  // ======================= JEU D'INVISIBILITÉ =======================
+  const uploadOptions = { bodyLimit: Math.ceil(MAX_FILE_BYTES * 1.4) }
+
+  // 1. prévisualisation : analyse du fichier sans rien enregistrer
+  app.post('/invisibility/import/preview', uploadOptions, async (request) => {
+    const { filename, buffer } = decodeUpload(request.body)
+    const parsed = await parseCollaboratorsFile(buffer, filename, pool)
+    return parsed
+  })
+
+  // 2. validation définitive : ajout / mise à jour, jamais de suppression
+  app.post('/invisibility/import/commit', uploadOptions, async (request) => {
+    if (request.body?.confirm !== true) throw new HttpError(400, 'Confirmation requise')
+    const { filename, buffer } = decodeUpload(request.body)
+    const result = await tx(async (db) => {
+      const parsed = await parseCollaboratorsFile(buffer, filename, db)
+      const res = await commitCollaborators(db, parsed, actor(request))
+      const batch = await activeBatch(db)
+      await audit(actor(request), 'invisibility.import', 'import_batch', res.batchId, {
+        filename: parsed.filename, ...parsed.stats, drawExists: !!batch
+      }, db)
+      return { ...res, stats: parsed.stats, drawExists: !!batch }
+    })
+    return result
+  })
+
+  app.get('/invisibility/imports', async () => {
+    const { rows } = await pool.query('SELECT * FROM import_batches ORDER BY created_at DESC LIMIT 50')
+    return rows
+  })
+
+  // liste complète des collaborateurs avec leur statut d'inscription
+  app.get('/invisibility/collaborators', async () => {
+    const batch = await activeBatch(pool)
+    const { rows } = await pool.query(
+      `SELECT c.id, c.last_name, c.first_name, c.email, c.department, c.created_at,
+              (ip.id IS NOT NULL) AS registered, (ip.revealed_at IS NOT NULL) AS revealed,
+              (d.id IS NOT NULL) AS in_draw
+       FROM collaborators c
+       LEFT JOIN invisibility_participants ip ON ip.collaborator_id = c.id
+       LEFT JOIN invisibility_draw d ON d.draw_batch_id = $1 AND d.giver_email = c.email
+       ORDER BY c.last_name, c.first_name`,
+      [batch?.id || 0]
+    )
+    return rows
+  })
+
+  app.get('/invisibility/report', async () => {
+    const report = await adminReport(pool)
+    const { rows: [announced] } = await pool.query("SELECT value FROM settings WHERE key = 'invisibility_announced'")
+    return { ...report, announced: announced?.value === 'true' }
+  })
+
+  app.get('/invisibility/export', async (request, reply) => {
+    const which = ['A', 'B', 'C', 'D'].includes(request.query.list) ? request.query.list : 'all'
+    const report = await adminReport(pool)
+    const buffer = await exportWorkbook(report, which)
+    await audit(actor(request), 'invisibility.export', null, null, { list: which })
+    return sendXlsx(reply, buffer, `jeu-invisibilite-${which === 'all' ? 'listes' : 'liste-' + which}.xlsx`)
+  })
+
+  // génération du tirage global (grande boucle) — refusée dès qu'une révélation a eu lieu
+  app.post('/invisibility/draw', async (request) => {
+    if (request.body?.confirm !== true) throw new HttpError(400, 'Confirmation requise')
+    const result = await tx(async (db) => {
+      const res = await generateDraw(db, actor(request))
+      await audit(actor(request), res.regenerated ? 'invisibility.draw.regenerate' : 'invisibility.draw', 'draw_batch', res.batchId, { count: res.count, proof: res.proof }, db)
+      return res
+    })
+    return result
+  })
+
+  app.get('/invisibility/draw/verify', async () => verifyDraw(pool))
+
+  // annonce manuelle de l'ouverture de la découverte (e-mail + notification interne)
+  app.post('/invisibility/announce', async (request) => {
+    if (!(await activeBatch(pool))) throw new HttpError(409, 'Effectue d’abord le tirage.')
+    const sent = await announceRevealOpen(pool)
+    await audit(actor(request), 'invisibility.announce', null, null, { recipients: sent })
+    return { ok: true, recipients: sent }
+  })
+
+  // annonce post-déploiement des deux nouveaux volets à TOUS les participants (une seule fois)
+  app.post('/announce-volets', async (request) => {
+    if (request.body?.confirm !== true) throw new HttpError(400, 'Confirmation requise')
+    const { rows: [done] } = await pool.query("SELECT value FROM settings WHERE key = 'volets_announced'")
+    if (done?.value === 'true') throw new HttpError(409, 'Cette annonce a déjà été envoyée.')
+    const sent = await mailNewVoletsAnnouncement(pool)
+    await pool.query("INSERT INTO settings(key, value) VALUES ('volets_announced', 'true') ON CONFLICT (key) DO UPDATE SET value = 'true'")
+    await audit(actor(request), 'volets.announce', null, null, { recipients: sent })
+    return { ok: true, recipients: sent }
+  })
+
+  // ======================= MATCH DE FOOTBALL =======================
+  app.get('/football', async () => {
+    const settings = await getSettings()
+    return {
+      state: footballState(settings),
+      rosters: await teamRosters(pool, { withContact: true }),
+      matches: await footballMatches(pool),
+      moves: await footballMoves(pool)
+    }
+  })
+
+  app.post('/football/players/:id/move', async (request) => {
+    const id = Number(request.params.id)
+    const result = await tx(async (db) => {
+      const res = await movePlayer(db, id, request.body, actor(request))
+      if (!res.unchanged) await audit(actor(request), 'football.move', 'participant', id, { to: teamLabel(String(request.body?.sex).toUpperCase(), String(request.body?.team).toUpperCase()) }, db)
+      return res
+    })
+    return result
+  })
+
+  app.delete('/football/players/:id', async (request) => {
+    const id = Number(request.params.id)
+    const { rowCount } = await pool.query('DELETE FROM football_registrations WHERE participant_id = $1', [id])
+    if (!rowCount) throw new HttpError(404, 'Joueur introuvable')
+    await audit(actor(request), 'football.remove', 'participant', id)
+    return { ok: true }
+  })
+
+  app.put('/football/matches/:sex', async (request) => {
+    const sex = String(request.params.sex).toUpperCase()
+    const before = (await footballMatches(pool)).find((m) => m.sex === sex)
+    await updateMatch(pool, sex, request.body)
+    const after = (await footballMatches(pool)).find((m) => m.sex === sex)
+    if (after?.played && (before?.scoreDsd !== after.scoreDsd || before?.scoreDpex !== after.scoreDpex)) {
+      await notify({
+        type: 'result',
+        title: `Football ${after.label.split(' :')[0]} : DSD ${after.scoreDsd} - ${after.scoreDpex} DPEX`,
+        message: 'Le score du match de football a été publié.'
+      })
+    }
+    await audit(actor(request), 'football.match.update', null, null, { sex, ...request.body })
+    return { matches: await footballMatches(pool) }
+  })
+
+  app.get('/football/export', async (request, reply) => {
+    const buffer = await exportRosters(pool)
+    await audit(actor(request), 'football.export')
+    return sendXlsx(reply, buffer, 'football-equipes.xlsx')
+  })
+}

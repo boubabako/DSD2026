@@ -12,7 +12,7 @@
           <div class="animate-pop">
             <span class="eyebrow">Espace participant</span>
             <h1 class="section-title mt-3">Bonjour {{ data.participant.first_name }} !</h1>
-            <p class="mt-2 text-forest/60">Voici votre parcours dans les compétitions DSD 2026.</p>
+            <p class="mt-2 text-forest/60">Voici votre parcours dans les compétitions TORONTO 2026.</p>
           </div>
           <div class="flex flex-wrap gap-2">
             <RouterLink to="/espace/modifier" class="btn-ghost btn-sm">Modifier mon inscription</RouterLink>
@@ -219,6 +219,13 @@
           </article>
         </div>
 
+        <!-- Volets indépendants : jeu d'invisibilité (masqué tant que non lancé) et match de football -->
+        <div class="mt-12 space-y-6">
+          <h2 class="font-display text-2xl font-extrabold">Les autres festivités</h2>
+          <InvisibilityPanel v-if="site.data?.invisibility" />
+          <FootballPanel />
+        </div>
+
         <!-- Programme global de tous les jeux -->
         <div class="mt-12">
           <div class="flex items-end justify-between">
@@ -311,6 +318,8 @@ import { useRouter } from 'vue-router'
 import GameIcon from '../components/GameIcon.vue'
 import TeamManager from '../components/TeamManager.vue'
 import CodDraft from '../components/CodDraft.vue'
+import InvisibilityPanel from '../components/InvisibilityPanel.vue'
+import FootballPanel from '../components/FootballPanel.vue'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import { api } from '../api'

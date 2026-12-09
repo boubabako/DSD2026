@@ -8,7 +8,7 @@
             <span :class="['h-2 w-2 rounded-full', reg.open ? 'bg-flame animate-ping' : 'bg-forest/40']" />
             {{ reg.open ? 'Inscriptions ouvertes' : 'Inscriptions clôturées' }}
           </span>
-          <p class="mt-6 font-display text-lg font-extrabold uppercase tracking-[.3em] text-forest/60 animate-pop" style="animation-delay: .1s">{{ s.event_title || 'Festivités DSD 2026' }}</p>
+          <p class="mt-6 font-display text-lg font-extrabold uppercase tracking-[.3em] text-forest/60 animate-pop" style="animation-delay: .1s">{{ s.event_title || 'Festivités TORONTO 2026' }}</p>
           <h1 class="mt-3 font-display text-5xl font-extrabold leading-[1.02] sm:text-7xl lg:text-8xl">
             <span v-for="(w, i) in titleWords" :key="i" class="inline-block animate-pop" :style="{ animationDelay: `${0.15 + i * 0.12}s` }">
               <span :class="i === titleWords.length - 1 ? 'text-gradient' : ''">{{ w }}</span>&nbsp;
@@ -100,6 +100,38 @@
             <span :class="['chip', g.published ? 'bg-forest text-lime' : 'bg-mint text-forest']">{{ g.published ? 'Tirage publié' : g.format_label }}</span>
           </div>
         </RouterLink>
+      </div>
+    </section>
+
+    <!-- Match de football DSD vs DPEX : effectifs publics (noms uniquement) -->
+    <section v-if="data?.footballRosters" class="relative overflow-hidden bg-gradient-to-b from-white to-mint py-24">
+      <div class="container-x">
+        <div v-reveal class="mx-auto max-w-2xl text-center">
+          <span class="eyebrow bg-white">Match de football</span>
+          <h2 class="section-title mt-4">DSD <span class="text-flame">vs</span> DPEX</h2>
+          <p class="mt-3 text-forest/60">
+            Le grand match de fin d'année, chez les hommes comme chez les femmes.
+            <template v-if="data.settings?.football_match_date">Coup d'envoi le {{ formatDate(data.settings.football_match_date, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) }}<template v-if="data.settings?.football_location"> — {{ data.settings.football_location }}</template>.</template>
+          </p>
+        </div>
+        <div class="mt-12 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div v-for="(r, i) in data.footballRosters" :key="r.key" v-reveal="i * 90" :class="['card animate-pop', r.team === 'DSD' ? 'border-t-4 border-t-forest' : 'border-t-4 border-t-flame']">
+            <div class="flex items-center justify-between">
+              <h3 class="font-display font-extrabold">{{ r.label }}</h3>
+              <span class="chip bg-mint px-2.5 py-1 text-xs font-bold text-forest">{{ r.count }} joueur{{ r.count > 1 ? 's' : '' }}</span>
+            </div>
+            <ul v-if="r.players.length" class="mt-3 max-h-48 space-y-1.5 overflow-y-auto pr-1 scrollbar-thin">
+              <li v-for="p in r.players" :key="p.id" class="flex items-center gap-2 text-sm text-forest/80">
+                <span :class="['h-1.5 w-1.5 shrink-0 rounded-full', r.team === 'DSD' ? 'bg-forest' : 'bg-flame']" />{{ p.name }}
+              </li>
+            </ul>
+            <p v-else class="mt-3 text-xs italic text-forest/40">Aucun joueur inscrit pour le moment.</p>
+          </div>
+        </div>
+        <p v-reveal class="mt-8 text-center text-sm text-forest/60">
+          Envie de fouler la pelouse ?
+          <RouterLink :to="loggedIn ? '/espace' : '/inscription'" class="font-bold text-flame hover:underline">{{ loggedIn ? 'Rejoignez le match depuis votre espace' : 'Inscrivez-vous au match' }} →</RouterLink>
+        </p>
       </div>
     </section>
 

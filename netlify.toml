@@ -1,4 +1,4 @@
-# Configuration Netlify — frontend DSD 2026
+# Configuration Netlify — frontend TORONTO 2026
 # Le frontend est compilé depuis client/ et servi en statique.
 # Les appels API sont relayés vers le backend Render (même origine côté navigateur :
 # pas de souci de cookies ni de CORS).

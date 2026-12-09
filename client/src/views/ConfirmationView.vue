@@ -7,7 +7,7 @@
         <svg class="h-12 w-12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="m5 12 5 5L20 7" class="check" /></svg>
       </div>
       <h1 class="section-title mt-8 animate-pop" style="animation-delay: .15s">{{ session?.mode === 'edit' ? 'Modifications enregistrées !' : 'Inscription enregistrée !' }}</h1>
-      <p class="mt-4 text-lg text-forest/70 animate-pop" style="animation-delay: .25s">Merci pour votre participation aux festivités DSD 2026.</p>
+      <p class="mt-4 text-lg text-forest/70 animate-pop" style="animation-delay: .25s">Merci pour votre participation aux festivités TORONTO 2026.</p>
 
       <div v-if="session?.mode === 'create'" class="card mx-auto mt-10 max-w-lg border-2 border-lime/60 animate-pop" style="animation-delay: .35s">
         <p class="text-xs font-bold uppercase tracking-widest text-forest/60">Votre mot de passe</p>

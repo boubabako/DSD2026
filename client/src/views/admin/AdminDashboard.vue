@@ -3,7 +3,7 @@
     <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
       <div>
         <h1 class="font-display text-3xl font-extrabold">Tableau de bord</h1>
-        <p class="text-sm text-forest/60">Vue d’ensemble des festivités DSD 2026</p>
+        <p class="text-sm text-forest/60">Vue d’ensemble des festivités TORONTO 2026</p>
       </div>
       <div v-if="d" :class="['chip px-4 py-2', d.registration.open ? 'bg-lime text-forest' : 'bg-flame text-white']">
         <span :class="['h-2 w-2 rounded-full', d.registration.open ? 'bg-forest animate-ping' : 'bg-white']" />

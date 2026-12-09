@@ -12,7 +12,7 @@
     "db:init": "node src/db/seed.js",
     "db:demo": "node src/db/seed.js --demo",
     "db:reset": "node src/db/seed.js --reset",
-    "test": "node test/api.test.js"
+    "test": "node test/api.test.js && node test/volets.test.js"
   },
   "dependencies": {
     "@fastify/cookie": "9.3.1",

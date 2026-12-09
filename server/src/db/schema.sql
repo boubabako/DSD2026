@@ -241,3 +241,103 @@ CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(created_at
 CREATE INDEX IF NOT EXISTS idx_email_logs_created ON email_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_email_logs_status ON email_logs(status);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC);
+
+
+-- ============================================================
+-- VOLET JEU D'INVISIBILITE (ami invisible) — independant du moteur de tournoi
+-- ============================================================
+
+-- Lots d'import du fichier Excel des collaborateurs (tracabilite)
+CREATE TABLE IF NOT EXISTS import_batches (
+  id SERIAL PRIMARY KEY,
+  filename TEXT NOT NULL DEFAULT '',
+  total_rows INTEGER NOT NULL DEFAULT 0,
+  valid_rows INTEGER NOT NULL DEFAULT 0,
+  duplicate_rows INTEGER NOT NULL DEFAULT 0,
+  invalid_rows INTEGER NOT NULL DEFAULT 0,
+  imported_by TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Population de reference : tous les collaborateurs de l'entreprise (fichier Excel)
+CREATE TABLE IF NOT EXISTS collaborators (
+  id SERIAL PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  first_name TEXT NOT NULL,
+  last_name TEXT NOT NULL,
+  department TEXT NOT NULL DEFAULT '',
+  import_batch_id INTEGER REFERENCES import_batches(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Lots de tirage (preuve d'integrite sans exposer les correspondances)
+CREATE TABLE IF NOT EXISTS draw_batches (
+  id SERIAL PRIMARY KEY,
+  collaborator_count INTEGER NOT NULL,
+  sha256_proof TEXT NOT NULL,
+  salt TEXT NOT NULL,
+  created_by TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- La grande boucle : chaque donneur offre a exactement un beneficiaire — JAMAIS modifiee apres generation
+CREATE TABLE IF NOT EXISTS invisibility_draw (
+  id SERIAL PRIMARY KEY,
+  draw_batch_id INTEGER NOT NULL REFERENCES draw_batches(id) ON DELETE CASCADE,
+  giver_email TEXT NOT NULL,
+  receiver_email TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE(draw_batch_id, giver_email),
+  UNIQUE(draw_batch_id, receiver_email)
+);
+
+-- Participation au jeu d'invisibilite (independante des autres volets)
+CREATE TABLE IF NOT EXISTS invisibility_participants (
+  id SERIAL PRIMARY KEY,
+  participant_id INTEGER NOT NULL UNIQUE REFERENCES participants(id) ON DELETE CASCADE,
+  collaborator_id INTEGER NOT NULL REFERENCES collaborators(id),
+  clothing_size TEXT NOT NULL DEFAULT '',
+  shoe_size TEXT NOT NULL DEFAULT '',
+  wishlist TEXT NOT NULL DEFAULT '',
+  revealed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================
+-- VOLET MATCH DE FOOTBALL DSD vs DPEX — independant du moteur de tournoi
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS football_registrations (
+  id SERIAL PRIMARY KEY,
+  participant_id INTEGER NOT NULL UNIQUE REFERENCES participants(id) ON DELETE CASCADE,
+  team TEXT NOT NULL CHECK(team IN ('DSD', 'DPEX')),
+  sex TEXT NOT NULL CHECK(sex IN ('H', 'F')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Les deux rencontres (hommes / femmes) : date, lieu, scores
+CREATE TABLE IF NOT EXISTS football_matches (
+  id SERIAL PRIMARY KEY,
+  sex TEXT NOT NULL UNIQUE CHECK(sex IN ('H', 'F')),
+  match_date TIMESTAMPTZ,
+  location TEXT NOT NULL DEFAULT '',
+  score_dsd INTEGER,
+  score_dpex INTEGER,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Historique des deplacements manuels de joueurs entre equipes
+CREATE TABLE IF NOT EXISTS football_moves (
+  id SERIAL PRIMARY KEY,
+  participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
+  from_team TEXT,
+  to_team TEXT NOT NULL,
+  moved_by TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_collaborators_email ON collaborators(email);
+CREATE INDEX IF NOT EXISTS idx_invisibility_draw_batch ON invisibility_draw(draw_batch_id);
+CREATE INDEX IF NOT EXISTS idx_football_registrations_team ON football_registrations(team, sex);

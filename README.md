@@ -1,4 +1,4 @@
-# Festivités DSD 2026 — Plateforme jeux & concours
+# Festivités TORONTO 2026 — Plateforme jeux & concours
 
 Application web responsive : inscriptions, tirages au sort, poules, tableaux finaux, calendrier, résultats et administration.
 
@@ -73,7 +73,7 @@ Notifications automatiques sur la plateforme : publication des tirages, phase fi
 
 **Alertes e-mail** (`server/src/services/mailer.js` + `scheduler.js`) : chaque participant reçoit automatiquement un e-mail lors de la création de son compte (confirmation avec disciplines et dates clés), de la réinitialisation de son mot de passe par l'admin (mot de passe temporaire inclus), de la publication du tirage d'une de ses disciplines, de la programmation de ses rencontres (« À vous de jouer »), la veille de chacun de ses matchs (rappel automatique horaire), et à l'approche du début des compétitions (J-7, J-3, J-1). L'admin peut aussi diffuser un message à tous les participants.
 
-Envoi réel via **Resend** (API HTTPS, aucun SMTP nécessaire) — clé configurée dans *Paramètres*, expéditeur **« DSD GAME 2026 »** ; un serveur SMTP classique reste disponible en alternative. **Attention** : le domaine jaguarsunsa.com est vérifié sur Resend : les e-mails partent de « DSD GAME 2026 <no-reply@jaguarsunsa.com> » et atteignent toutes les adresses, y compris les @gs2e.ci. Sans Resend ni SMTP, les e-mails sont enregistrés en mode simulation (onglet *E-mails* : journal, statuts, renvoi des échecs, e-mail de test). Les secrets (clé Resend, mot de passe SMTP) ne sont jamais renvoyés par l'API.
+Envoi réel via **Resend** (API HTTPS, aucun SMTP nécessaire) — clé configurée dans *Paramètres*, expéditeur **« TORONTO 2026 »** ; un serveur SMTP classique reste disponible en alternative. **Attention** : le domaine jaguarsunsa.com est vérifié sur Resend : les e-mails partent de « TORONTO 2026 <no-reply@jaguarsunsa.com> » et atteignent toutes les adresses, y compris les @gs2e.ci. Sans Resend ni SMTP, les e-mails sont enregistrés en mode simulation (onglet *E-mails* : journal, statuts, renvoi des échecs, e-mail de test). Les secrets (clé Resend, mot de passe SMTP) ne sont jamais renvoyés par l'API.
 
 **Quotas Resend (offre gratuite : 100/jour, 3000/mois)** : la file d'e-mails est priorisée (mots de passe et convocations d'abord, rappels ensuite), les envois au-delà du quota journalier/mensuel sont automatiquement mis en attente (`deferred`) et reprennent seuls à la réinitialisation du quota — aucun e-mail n'est perdu. Les compteurs de consommation et la file sont visibles dans l'onglet *E-mails*.
 
@@ -89,6 +89,24 @@ Toutes les disciplines utilisent le même principe (`branches`) :
 - cas limites : 2 retenus → finale directe ; 3 inscrits → 2 retenus + 1 éjecté ; moins de 2 → tirage impossible.
 
 **Preuve d'équité** : chaque tirage enregistre une **graine aléatoire** (table `draw_records`) — l'ordre du tirage est déterministe à partir de cette graine (mélange mulberry32/Fisher-Yates de la liste triée par date d'inscription). L'endpoint `GET /api/admin/games/:id/draw/proof` rejoue le tirage et vérifie qu'il n'a pas été manipulé ; la graine est affichée publiquement sur la page de chaque compétition et dans l'administration. Les éjections sont toujours déterminées par ordre chronologique d'inscription, jamais par le hasard.
+
+## Volets indépendants : jeu d'invisibilité et match de football
+
+Deux volets indépendants des jeux & concours, avec leurs propres échéances configurables (Paramètres). La date limite des jeux (14 décembre) ne ferme pas ces volets : la création de compte reste possible après le 14/12 pour s'y inscrire, et un participant existant les rejoint depuis son espace sans recréer de compte. Services dédiés (`invisibility.js`, `football.js`) — le moteur de tournoi n'est pas utilisé.
+
+### Jeu d'invisibilité (ami invisible)
+
+- **Liste de référence** : l'admin importe le fichier Excel des collaborateurs (*Admin → Jeu d'invisibilité*), avec prévisualisation ligne par ligne (nouveaux, mises à jour, doublons, invalides) avant validation ; l'import ajoute ou met à jour, **jamais de suppression silencieuse**, historique tracé. Formats : `.xlsx` (recommandé) ou `.csv` — le vieux format `.xls` est refusé (rouvrir dans Excel et « Enregistrer sous » .xlsx). En-têtes tolérants (Nom/Prénom(s)/E-mail/Service, ou colonne combinée). Fichier d'exemple fourni : `collaborateurs-exemple.xlsx`.
+- **Éligibilité** : l'inscription n'est autorisée que si l'adresse e-mail du participant figure dans la liste importée (vérification côté serveur).
+- **Tirage** : un seul tirage global sur **toute la liste** — Fisher-Yates cryptographiquement sûr formant **une grande boucle** (A→B→C→…→A) : personne ne se tire soi-même, chacun donne et reçoit exactement une fois. Les correspondances sont figées et **jamais recalculées** ; « Tirer mon invisible » ne fait que révéler la correspondance préattribuée (mise à jour atomique — doubles clics impossibles). Refaire le tirage est impossible dès qu'une révélation a eu lieu.
+- **Preuve d'intégrité** : empreinte SHA-256 des paires ordonnées avec sel secret côté serveur — « Vérifier l'intégrité » recalcule l'empreinte et contrôle l'unicité de la boucle sans exposer les correspondances.
+- **Révélation** : urne animée, papier qui jaillit puis se déplie, confettis. Le résultat reste visible à chaque connexion ; les préférences (taille, pointure, envies) de chacun ne sont visibles que par la personne qui l'a tiré. Aucun e-mail ne contient le nom du collègue attribué.
+- **Listes administratives** exportables en Excel : A inscrits · B non inscrits · C inscrits sans donneur parmi les inscrits · D inscrits ayant tiré un non-inscrit + récapitulatif statistique. Les collaborateurs ajoutés après le tirage sont signalés « hors boucle ».
+- **Ouverture de la découverte** : annonce manuelle (bouton admin) ou automatique à la date configurée (planificateur, une seule fois).
+
+### Match de football DSD vs DPEX
+
+Inscription : équipe (DSD/DPEX) + catégorie (hommes/femmes) → quatre équipes ; effectifs illimités, modification/désinscription jusqu'à l'échéance. Listes nominatives visibles uniquement par les inscrits et l'admin (jamais d'e-mail ni de téléphone). Espace participant : équipe, adversaire, date/lieu, compte à rebours, score. Admin : effectifs avec coordonnées, fermeture manuelle, dates/lieux/scores, déplacements de joueurs avec historique, export Excel.
 
 ## Équipes
 
