@@ -7,7 +7,7 @@ import {
 import {
   FORMATS, clearDraw, computeStandings, generateKnockoutFromPools, loadGameBoard, regeneratePoolMatches, runDraw, saveResult, verifyDraw
 } from '../services/tournament.js'
-import { deliverPending, mailDrawPublished, mailMatchScheduledById, mailPasswordReset, mailDraftTurn } from '../services/mailer.js'
+import { deliverPending, mailDrawPublished, mailMatchScheduledById, mailPasswordReset, mailDraftTurn, mailNoTeammateReminder } from '../services/mailer.js'
 import { computeHosts, getDraft, setRanking, startDraft, draftPick } from '../services/cod.js'
 import { adminExtrasRoutes } from './admin-extras.js'
 
@@ -319,6 +319,74 @@ export async function adminRoutes(app) {
       [game.id]
     )
     return { game: { ...game, format_label: FORMATS[game.format] }, participants, ...(await loadGameBoard(pool, game)) }
+  })
+
+  // Suivi des équipes duo (babifoot) : équipes formées + inscrits encore sans coéquipier
+  app.get('/games/:id/teams', async (request) => {
+    const game = await getGame(pool, request.params.id)
+    const { rows: teams } = await pool.query(
+      `SELECT t.id, t.name, t.created_at,
+              json_agg(json_build_object('id', p.id, 'name', TRIM(p.first_name || ' ' || p.last_name), 'email', p.email, 'role', tm.role) ORDER BY tm.added_at) AS members
+       FROM teams t JOIN team_members tm ON tm.team_id = t.id JOIN participants p ON p.id = tm.participant_id
+       WHERE t.game_id = $1 GROUP BY t.id ORDER BY t.created_at`,
+      [game.id]
+    )
+    // inscrits au jeu qui ne sont dans aucune équipe, avec leurs invitations en attente
+    const { rows: unmatched } = await pool.query(
+      `SELECT p.id, TRIM(p.first_name || ' ' || p.last_name) AS name, p.email, r.created_at AS registered_at,
+              (SELECT json_agg(json_build_object('direction', x.direction, 'with', x.with_name, 'since', x.created_at))
+               FROM (
+                 SELECT 'envoyée' AS direction, COALESCE(NULLIF(TRIM(pi.first_name || ' ' || pi.last_name), ''), ti.invitee_email) AS with_name, ti.created_at
+                 FROM team_invitations ti LEFT JOIN participants pi ON pi.id = ti.invitee_id
+                 WHERE ti.game_id = $1 AND ti.inviter_id = p.id AND ti.status = 'pending'
+                 UNION ALL
+                 SELECT 'reçue', TRIM(pi.first_name || ' ' || pi.last_name), ti.created_at
+                 FROM team_invitations ti JOIN participants pi ON pi.id = ti.inviter_id
+                 WHERE ti.game_id = $1 AND ti.invitee_id = p.id AND ti.status = 'pending'
+               ) x) AS pending_invitations
+       FROM registration_games rg
+       JOIN registrations r ON r.id = rg.registration_id
+       JOIN participants p ON p.id = r.participant_id
+       WHERE rg.game_id = $1
+         AND NOT EXISTS (SELECT 1 FROM team_members tm JOIN teams t ON t.id = tm.team_id WHERE t.game_id = $1 AND tm.participant_id = p.id)
+       ORDER BY p.last_name, p.first_name`,
+      [game.id]
+    )
+    const { rows: [stats] } = await pool.query(
+      `SELECT COUNT(*)::int AS total FROM registration_games rg
+       JOIN registrations r ON r.id = rg.registration_id WHERE rg.game_id = $1`,
+      [game.id]
+    )
+    return {
+      game: { id: game.id, name: game.name, format: game.format },
+      teams,
+      unmatched,
+      stats: {
+        registered: stats.total,
+        inTeam: teams.reduce((n, t) => n + t.members.length, 0),
+        teamCount: teams.length,
+        withoutMate: unmatched.length
+      }
+    }
+  })
+
+  // Envoie un e-mail de rappel à tous les inscrits encore sans coéquipier
+  app.post('/games/:id/teams/remind', async (request) => {
+    const game = await getGame(pool, request.params.id)
+    const { rows: unmatched } = await pool.query(
+      `SELECT p.id, TRIM(p.first_name || ' ' || p.last_name) AS name, p.first_name, p.email
+       FROM registration_games rg
+       JOIN registrations r ON r.id = rg.registration_id
+       JOIN participants p ON p.id = r.participant_id
+       WHERE rg.game_id = $1
+         AND NOT EXISTS (SELECT 1 FROM team_members tm JOIN teams t ON t.id = tm.team_id WHERE t.game_id = $1 AND tm.participant_id = p.id)
+       ORDER BY p.last_name, p.first_name`,
+      [game.id]
+    )
+    if (!unmatched.length) return { ok: true, sent: 0, message: 'Tout le monde a déjà un coéquipier.' }
+    for (const p of unmatched) await mailNoTeammateReminder(p, game.name)
+    await audit(actor(request), 'teams.remind', 'game', game.id, { recipients: unmatched.length })
+    return { ok: true, sent: unmatched.length, recipients: unmatched.map((p) => p.name) }
   })
 
   app.post('/games/:id/draw', async (request) => {

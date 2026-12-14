@@ -554,6 +554,54 @@ await test('paramètres : échéances des volets modifiables depuis l’administ
   assert.equal(me.body.match.location, 'Stade de test', 'le lieu général s’applique aux rencontres')
 })
 
+// ---------------------------------------------------------------------------
+// Suivi des équipes babifoot côté admin
+// ---------------------------------------------------------------------------
+await test('babifoot admin : équipes formées et sans coéquipier correctement distingués', async () => {
+  const { rows: [game] } = await pool.query("SELECT id FROM games WHERE game_mode = 'duo' LIMIT 1")
+  assert.ok(game, 'un jeu duo existe')
+  const [a, b, c, d] = await createAccounts(['duo.a@gs2e.ci', 'duo.b@gs2e.ci', 'duo.c@gs2e.ci', 'duo.d@gs2e.ci'])
+  // inscription des quatre au jeu
+  for (const p of [a, b, c, d]) {
+    await pool.query(
+      'INSERT INTO registration_games(registration_id, game_id) SELECT id, $2 FROM registrations WHERE participant_id = $1 ON CONFLICT DO NOTHING',
+      [p.id, game.id]
+    )
+  }
+  // a et b forment une équipe ; c et d restent seuls
+  await pool.query('INSERT INTO teams(game_id, name, captain_id) VALUES ($1, $2, $3)', [game.id, 'A & B', a.id])
+  const { rows: [team] } = await pool.query('SELECT id FROM teams WHERE game_id = $1', [game.id])
+  await pool.query('INSERT INTO team_members(team_id, participant_id, role) VALUES ($1, $2, $3), ($1, $4, $5)', [team.id, a.id, 'captain', b.id, 'member'])
+
+  const res = await asAdmin('GET', `/games/${game.id}/teams`)
+  assert.equal(res.status, 200, JSON.stringify(res.body).slice(0, 200))
+  assert.equal(res.body.stats.registered, 4)
+  assert.equal(res.body.stats.inTeam, 2)
+  assert.equal(res.body.stats.withoutMate, 2)
+  assert.equal(res.body.teams.length, 1)
+  assert.equal(res.body.teams[0].members.length, 2)
+  const names = res.body.unmatched.map((p) => p.email).sort()
+  assert.deepEqual(names, ['duo.c@gs2e.ci', 'duo.d@gs2e.ci'], 'c et d sont sans coéquipier, pas a ni b')
+})
+
+await test('babifoot admin : le rappel n envoie des e-mails qu aux sans coéquipier', async () => {
+  const { rows: [game] } = await pool.query("SELECT id FROM games WHERE game_mode = 'duo' LIMIT 1")
+  await pool.query("DELETE FROM email_logs WHERE type = 'team'")
+  const res = await asAdmin('POST', `/games/${game.id}/teams/remind`, {})
+  assert.equal(res.status, 200, JSON.stringify(res.body).slice(0, 200))
+  assert.equal(res.body.sent, 2, 'deux rappels (c et d uniquement)')
+  const { rows: mails } = await pool.query(
+    "SELECT recipient, subject, body FROM email_logs WHERE type = 'team' AND subject LIKE '%coéquipier%' ORDER BY recipient"
+  )
+  assert.equal(mails.length, 2)
+  assert.deepEqual(mails.map((m) => m.recipient), ['duo.c@gs2e.ci', 'duo.d@gs2e.ci'])
+  assert.ok(mails[0].body.includes('espace personnel'), 'instructions sans lien')
+  assert.ok(!mails[0].body.includes('http'), 'aucun lien dans le rappel')
+  // second appel : plus personne à alerter si tous ont une équipe ? non — ils en ont toujours pas, mais aucun doublon immédiat n'est bloquant ; on vérifie juste le cas vide
+  const res2 = await asAdmin('POST', `/games/999999/teams/remind`, {})
+  assert.equal(res2.status, 404, 'jeu inconnu → 404')
+})
+
 console.log(`\n${passed} tests réussis`)
 await app.close()
 await pool.end()

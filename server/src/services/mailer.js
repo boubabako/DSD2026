@@ -623,3 +623,23 @@ export async function mailNewVoletsAnnouncement(db = pool) {
   }
   return rows.length
 }
+
+// Rappel babifoot : le participant n'a pas encore de coéquipier — sans lien, instructions simples
+export async function mailNoTeammateReminder(participant, gameName, db = pool) {
+  const settings = await getSettings(db)
+  await queueEmail({
+    to: participant.email,
+    type: 'team',
+    priority: 3,
+    subject: 'BABIFOOT : il vous manque un coéquipier !',
+    body: template('Coéquipier manquant', [
+      `Bonjour ${participant.first_name},`,
+      ``,
+      `Vous êtes inscrit(e) au ${gameName} des festivités, qui se joue par équipe de 2 — mais vous n'avez pas encore de coéquipier !`,
+      ``,
+      `Pour en inviter un : connectez-vous à votre espace personnel sur la plateforme avec votre adresse e-mail et votre mot de passe, puis indiquez l'adresse e-mail du collègue de votre choix dans la section coéquipier. S'il vous choisit aussi, l'équipe se forme automatiquement.`,
+      ``,
+      `Attention : sans coéquipier, vous ne pourrez pas participer au tournoi. N'attendez pas le dernier moment !`
+    ], settings)
+  }, db)
+}

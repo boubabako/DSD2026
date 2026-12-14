@@ -46,6 +46,7 @@
         <p class="mt-3 text-xs text-forest/50">Récompenses : {{ g.rewards.map((r) => `${r.rank}. ${r.label}`).join(' · ') || 'non définies' }}</p>
         <div class="mt-4 flex flex-wrap gap-2">
           <button class="btn-ghost btn-sm" @click="openForm(g)">Modifier</button>
+          <button v-if="g.game_mode === 'duo'" class="btn-ghost btn-sm" @click="openTeams(g)">Équipes</button>
           <RouterLink :to="`/admin/tirages/${g.id}`" class="btn-dark btn-sm">Tirage & tableau</RouterLink>
           <button class="btn-danger btn-sm ml-auto" @click="remove(g)">Supprimer</button>
         </div>
@@ -92,6 +93,62 @@
         </div>
       </form>
     </AdminModal>
+
+    <!-- Suivi des équipes duo (babifoot) : qui est en équipe, qui attend un coéquipier -->
+    <AdminModal :open="!!teamsView" :title="`Équipes — ${teamsView?.game?.name || ''}`" wide @close="teamsView = null">
+      <div v-if="teamsView" class="space-y-5">
+        <dl class="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
+          <div class="rounded-2xl bg-mint p-3"><dt class="text-[10px] font-bold uppercase text-forest/50">Inscrits</dt><dd class="font-display text-xl font-extrabold">{{ teamsView.stats.registered }}</dd></div>
+          <div class="rounded-2xl bg-mint p-3"><dt class="text-[10px] font-bold uppercase text-forest/50">Équipes</dt><dd class="font-display text-xl font-extrabold">{{ teamsView.stats.teamCount }}</dd></div>
+          <div class="rounded-2xl bg-mint p-3"><dt class="text-[10px] font-bold uppercase text-forest/50">En équipe</dt><dd class="font-display text-xl font-extrabold text-forest">{{ teamsView.stats.inTeam }}</dd></div>
+          <div class="rounded-2xl p-3" :class="teamsView.stats.withoutMate ? 'bg-flame-100' : 'bg-mint'">
+            <dt class="text-[10px] font-bold uppercase" :class="teamsView.stats.withoutMate ? 'text-flame-600' : 'text-forest/50'">Sans coéquipier</dt>
+            <dd class="font-display text-xl font-extrabold" :class="teamsView.stats.withoutMate ? 'text-flame' : ''">{{ teamsView.stats.withoutMate }}</dd>
+          </div>
+        </dl>
+
+        <!-- Inscrits sans coéquipier — la liste demandée -->
+        <div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="font-display font-extrabold text-flame">En attente d'un coéquipier ({{ teamsView.unmatched.length }})</h3>
+            <button v-if="teamsView.unmatched.length" class="btn-flame btn-sm" :disabled="remindBusy" @click="remindUnmatched">
+              {{ remindBusy ? 'Envoi…' : `Alerter par e-mail (${teamsView.unmatched.length})` }}
+            </button>
+          </div>
+          <div v-if="teamsView.unmatched.length" class="mt-2 space-y-2">
+            <div v-for="p in teamsView.unmatched" :key="p.id" class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border-2 border-flame/25 bg-flame-100/40 px-4 py-2.5">
+              <p class="font-semibold">{{ p.name }}</p>
+              <p class="text-xs text-forest/50">{{ p.email }}</p>
+              <p class="text-xs text-forest/40">inscrit le {{ formatDate(p.registered_at, { day: 'numeric', month: 'short' }) }}</p>
+              <div class="ml-auto flex flex-wrap gap-1.5">
+                <span v-for="(inv, i) in p.pending_invitations || []" :key="i" class="chip bg-white px-2 py-0.5 text-[10px] font-bold text-forest/60">
+                  invitation {{ inv.direction }} — {{ inv.with || inv.direction }}
+                </span>
+                <span v-if="!p.pending_invitations" class="chip bg-white px-2 py-0.5 text-[10px] font-bold text-flame-600">aucune invitation en cours</span>
+              </div>
+            </div>
+          </div>
+          <p v-else class="mt-2 rounded-2xl bg-mint p-3 text-sm text-forest/60">Tout le monde a trouvé un coéquipier !</p>
+        </div>
+
+        <!-- Équipes formées -->
+        <div>
+          <h3 class="font-display font-extrabold">Équipes formées ({{ teamsView.teams.length }})</h3>
+          <div v-if="teamsView.teams.length" class="mt-2 grid gap-2 sm:grid-cols-2">
+            <div v-for="t in teamsView.teams" :key="t.id" class="rounded-2xl border-2 border-lime bg-lime/10 px-4 py-2.5">
+              <p class="font-display text-sm font-extrabold">{{ t.name || 'Équipe sans nom' }}</p>
+              <ul class="mt-1 space-y-0.5">
+                <li v-for="m in t.members" :key="m.id" class="flex items-center gap-2 text-sm text-forest/80">
+                  <span class="h-1.5 w-1.5 rounded-full bg-forest" />{{ m.name }}
+                  <span v-if="m.role === 'captain'" class="text-[10px] font-bold uppercase text-forest/40">capitaine</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+          <p v-else class="mt-2 rounded-2xl bg-mint p-3 text-sm text-forest/60">Aucune équipe formée pour le moment.</p>
+        </div>
+      </div>
+    </AdminModal>
   </div>
 </template>
 
@@ -102,11 +159,36 @@ import GameIcon from '../../components/GameIcon.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
 import { api } from '../../api'
 import { loadOverview, toast , uiConfirm } from '../../store'
+import { formatDate } from '../../utils'
 
 const games = ref([])
 const formats = ref({})
 const form = ref(null)
+const teamsView = ref(null)
 const error = ref('')
+
+async function openTeams(g) {
+  teamsView.value = null
+  try {
+    teamsView.value = await api.get(`/admin/games/${g.id}/teams`)
+  } catch (err) { toast(err.message, 'error') }
+}
+
+const remindBusy = ref(false)
+async function remindUnmatched() {
+  const n = teamsView.value?.unmatched?.length || 0
+  if (!n) return
+  if (!(await uiConfirm({
+    title: `Alerter ${n} participant${n > 1 ? 's' : ''} sans coéquipier ?`,
+    message: 'Chacun recevra un e-mail lui rappelant qu\'il doit inviter un coéquipier pour participer au tournoi de babifoot.',
+    confirmLabel: 'Envoyer les rappels'
+  }))) return
+  remindBusy.value = true
+  try {
+    const res = await api.post(`/admin/games/${teamsView.value.game.id}/teams/remind`, {})
+    toast(res.sent ? `${res.sent} rappel${res.sent > 1 ? 's' : ''} envoyé${res.sent > 1 ? 's' : ''} !` : res.message)
+  } catch (err) { toast(err.message, 'error') } finally { remindBusy.value = false }
+}
 const icons = ['trophy', 'foosball', 'target', 'car', 'fist', 'dice', 'seeds', 'ball', 'gamepad', 'cards', 'chess']
 const racingChoices = [{ value: 'nfs', name: 'NEED FOR SPEED', label: 'Need for Speed' }, { value: 'blur', name: 'BLUR', label: 'Blur' }, { value: '', name: 'NFS / BLUR', label: 'Indécis' }]
 const racing = computed(() => games.value.find((g) => g.slug === 'racing'))
