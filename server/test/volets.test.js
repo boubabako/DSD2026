@@ -680,6 +680,45 @@ await test('recherche par nom + inscription individuelle avec alerte', async () 
   assert.equal(mails2.length, 1, 'pas de second envoi')
 })
 
+await test('désinscription au jeu d’invisibilité : libre avant clôture, bloquée après', async () => {
+  const [u] = await createAccounts(['desinscrit@gs2e.ci'])
+  // pas inscrit → 404
+  assert.equal((await asUser(u.token, 'DELETE', '/registration/invisibility')).status, 404)
+  // inscrit → désinscription libre pendant la période d'inscription (le tirage actuel ne le contient pas)
+  assert.equal((await asUser(u.token, 'POST', '/registration/invisibility')).status, 200)
+  const del = await asUser(u.token, 'DELETE', '/registration/invisibility')
+  assert.equal(del.status, 200, JSON.stringify(del.body).slice(0, 150))
+  const { rows: [gone] } = await pool.query('SELECT id FROM invisibility_participants WHERE participant_id = $1', [u.id])
+  assert.ok(!gone, 'inscription supprimée')
+  // réinscription possible après désinscription
+  assert.equal((await asUser(u.token, 'POST', '/registration/invisibility')).status, 200, 'réinscription libre')
+  // après la deadline : désinscription refusée
+  await setSetting('invisibility_deadline', PAST)
+  const refused = await asUser(u.token, 'DELETE', '/registration/invisibility')
+  assert.equal(refused.status, 403)
+  assert.match(refused.body.error, /closes/)
+  await setSetting('invisibility_deadline', FUTURE)
+  // fermeture manuelle : même blocage
+  await setSetting('invisibility_closed', 'true')
+  assert.equal((await asUser(u.token, 'DELETE', '/registration/invisibility')).status, 403)
+  await setSetting('invisibility_closed', 'false')
+  await pool.query('DELETE FROM invisibility_participants WHERE participant_id = $1', [u.id])
+})
+
+await test('désinscription impossible pour un membre de la boucle du tirage', async () => {
+  // repartir d un tirage frais incluant le participant concerné
+  await pool.query('UPDATE invisibility_participants SET revealed_at = NULL')
+  await pool.query('DELETE FROM invisibility_draw')
+  await pool.query('DELETE FROM draw_batches')
+  const [u2] = await createAccounts(['membreboucle@gs2e.ci'])
+  assert.equal((await asUser(u2.token, 'POST', '/registration/invisibility')).status, 200)
+  await asAdmin('POST', '/invisibility/draw', { confirm: true })
+  // tant que les inscriptions sont ouvertes mais que le tirage inclut le participant : blocage boucle
+  const res = await asUser(u2.token, 'DELETE', '/registration/invisibility')
+  assert.equal(res.status, 403)
+  assert.match(res.body.error, /boucle/)
+})
+
 console.log(`\n${passed} tests réussis`)
 await app.close()
 await pool.end()

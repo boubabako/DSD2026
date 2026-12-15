@@ -8,7 +8,7 @@ import { mailRegistrationSummary, mailTeamInvite, mailTeamFormed, mailDraftTurn,
 import { getDraft, draftPick } from '../services/cod.js'
 import { myTeam, formDuoTeam, leaveTeam, teamState } from '../services/teams.js'
 import { footballState, saveFootball, leaveFootball, myFootball, teamLabel, teamRosters } from '../services/football.js'
-import { invisibilityEnabled, invisibilityState, findCollaborator, registerInvisibility, myInvisibility, revealInvisible, updatePreferences, MSG_NOT_ELIGIBLE } from '../services/invisibility.js'
+import { invisibilityEnabled, invisibilityState, findCollaborator, registerInvisibility, myInvisibility, revealInvisible, updatePreferences, activeBatch, MSG_NOT_ELIGIBLE } from '../services/invisibility.js'
 
 const MODE_LABELS = {
   solo: 'Élimination directe jusqu’au vainqueur',
@@ -797,6 +797,30 @@ export async function publicRoutes(app) {
     const pid = participantFromRequest(request)
     await updatePreferences(pool, pid, request.body)
     return myInvisibility(pool, pid)
+  })
+
+  // désinscription libre tant que les inscriptions sont ouvertes — impossible une fois dans la boucle du tirage
+  app.delete('/registration/invisibility', strictLimit, async (request) => {
+    await assertInvisibilityVisible()
+    const pid = participantFromRequest(request)
+    return tx(async (db) => {
+      const settings = await getSettings(db)
+      const { rows: [reg] } = await db.query('SELECT id, revealed_at FROM invisibility_participants WHERE participant_id = $1', [pid])
+      if (!reg) throw new HttpError(404, 'Tu n’es pas inscrit au jeu d’invisibilité.')
+      if (!invisibilityState(settings).open) {
+        throw new HttpError(403, 'Les inscriptions sont closes — la désinscription n’est plus possible.')
+      }
+      // sécurité supplémentaire : jamais de retrait si le tirage existe déjà et que le participant est dans la boucle
+      const { rows: [me] } = await db.query('SELECT email, first_name FROM participants WHERE id = $1', [pid])
+      const batch = await activeBatch(db)
+      if (batch) {
+        const { rows: [inLoop] } = await db.query('SELECT 1 FROM invisibility_draw WHERE draw_batch_id = $1 AND (giver_email = $2 OR receiver_email = $2) LIMIT 1', [batch.id, me.email])
+        if (inLoop) throw new HttpError(403, 'Le tirage a déjà eu lieu et tu en fais partie — il n’est plus possible de te retirer de la boucle.')
+      }
+      await db.query('DELETE FROM invisibility_participants WHERE id = $1', [reg.id])
+      await audit(`participant:${me.email}`, 'invisibility.unregister', 'participant', pid, null, db)
+      return { ok: true, message: 'Tu es désinscrit du jeu d’invisibilité. Tu peux revenir quand tu veux avant la clôture !' }
+    })
   })
 
   // révèle la correspondance préattribuée — aucun nouveau tirage n'est jamais calculé ici

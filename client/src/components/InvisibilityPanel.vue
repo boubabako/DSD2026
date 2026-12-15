@@ -43,11 +43,17 @@
       </template>
 
       <!-- Inscrit : en attente du tirage -->
-      <div v-else-if="inv && inv.registered && !inv.drawReady" class="flex items-center gap-3 rounded-2xl bg-mint p-4 text-sm text-forest/60">
-        <span class="flex gap-1">
-          <span v-for="i in 3" :key="i" class="h-2 w-2 animate-bounce rounded-full bg-forest/40" :style="{ animationDelay: `${i * 0.15}s` }" />
-        </span>
-        Tu es bien inscrit ! Le grand tirage n'a pas encore eu lieu — l'urne arrivera ici très bientôt.
+      <div v-else-if="inv && inv.registered && !inv.drawReady" class="rounded-2xl bg-mint p-4">
+        <div class="flex items-center gap-3 text-sm text-forest/60">
+          <span class="flex gap-1">
+            <span v-for="i in 3" :key="i" class="h-2 w-2 animate-bounce rounded-full bg-forest/40" :style="{ animationDelay: `${i * 0.15}s` }" />
+          </span>
+          Tu es bien inscrit ! Le grand tirage n'a pas encore eu lieu — l'urne arrivera ici très bientôt.
+        </div>
+        <div v-if="inv.state.open" class="mt-3 flex items-center justify-between gap-2 border-t border-forest/10 pt-3">
+          <p class="text-xs text-forest/40">Tu peux te désinscrire librement jusqu'à la clôture des inscriptions ({{ deadlineLabel }}).</p>
+          <button class="btn-ghost btn-sm shrink-0 !text-flame-600" :disabled="busy" @click="unregister">Se désinscrire</button>
+        </div>
       </div>
 
       <!-- Inscrit : tirage prêt, pas encore révélé — URNE EN VERRE CANVAS -->
@@ -156,7 +162,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import ConfettiBurst from './ConfettiBurst.vue'
 import { api } from '../api'
-import { participantAuth, toast } from '../store'
+import { participantAuth, toast, uiConfirm } from '../store'
 import { formatDate } from '../utils'
 
 const inv = ref(null)
@@ -373,6 +379,21 @@ async function load() {
     prefsOpen.value = !inv.value.revealed
     if (urnVisible.value) ensureEngine()
   } catch { inv.value = null } finally { loading.value = false }
+}
+
+async function unregister() {
+  if (!(await uiConfirm({
+    title: 'Te désinscrire du jeu d’invisibilité ?',
+    message: 'Tu ne participeras plus au Santa Secret. Tu pourras te réinscrire quand tu veux avant la clôture des inscriptions.',
+    confirmLabel: 'Me désinscrire',
+    danger: true
+  }))) return
+  busy.value = true
+  try {
+    const res = await api.del('/registration/invisibility', { token: participantAuth.token })
+    toast(res.message || 'Désinscription confirmée')
+    inv.value = { ...inv.value, registered: false, revealed: false, receiver: null }
+  } catch (err) { toast(err.message, 'error') } finally { busy.value = false }
 }
 
 async function register() {
