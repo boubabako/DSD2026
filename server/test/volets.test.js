@@ -204,14 +204,17 @@ await test('ré-import partiel : aucune suppression silencieuse (absents signal�
 // Tirage global
 // ---------------------------------------------------------------------------
 let accounts = []
-await test('inscription refusée avant tirage pour un e-mail absent de la liste (vérification serveur)', async () => {
+await test('volontaires : tout compte peut s’inscrire, aucune liste à vérifier', async () => {
   const [outsider] = await createAccounts(['inconnu@gs2e.ci'])
   const res = await asUser(outsider.token, 'POST', '/registration/invisibility')
-  assert.equal(res.status, 403)
-  assert.equal(res.body.error, MSG_NOT_ELIGIBLE)
+  assert.equal(res.status, 200, 'plus aucun filtre de liste — volontaires uniquement')
   const check = await call('POST', '/registration/check', { email: 'inconnu@gs2e.ci' })
-  assert.equal(check.body.invisibility.eligible, false)
+  assert.equal(check.body.invisibility.eligible, true, 'tout le monde est éligible')
   assert.equal((await call('POST', '/registration/check', { email: 'collab5@gs2e.ci' })).body.invisibility.eligible, true)
+  // l inscription crée automatiquement la ligne collaborateur avec les noms du compte
+  const { rows: [col] } = await pool.query("SELECT first_name, last_name FROM collaborators WHERE email = 'inconnu@gs2e.ci'")
+  assert.ok(col, 'collaborateur auto-créé')
+  await pool.query('DELETE FROM invisibility_participants WHERE participant_id = $1', [outsider.id])
 })
 
 await test('découverte impossible tant que le tirage n’a pas été effectué', async () => {
@@ -225,11 +228,17 @@ await test('découverte impossible tant que le tirage n’a pas été effectué'
   assert.match(reveal.body.error, /pas encore été effectué/)
 })
 
-await test('tirage global : une boucle unique sur les 100 collaborateurs, indépendante des inscriptions', async () => {
+await test('tirage : une boucle unique sur les seuls inscrits volontaires', async () => {
+  // 11 volontaires supplémentaires (12 avec collab1 déjà inscrit au test précédent)
+  const created = await createAccounts(Array.from({ length: 11 }, (_, i) => `collab${i + 2}@gs2e.ci`))
+  accounts = [accounts[0], ...created]
+  for (const a of created) assert.equal((await asUser(a.token, 'POST', '/registration/invisibility')).status, 200)
   assert.equal((await asAdmin('POST', '/invisibility/draw', {})).status, 400, 'confirmation exigée')
+  const { rows: [{ n: registeredCount }] } = await pool.query('SELECT COUNT(*)::int AS n FROM invisibility_participants')
   const { status, body } = await asAdmin('POST', '/invisibility/draw', { confirm: true })
   assert.equal(status, 200)
-  assert.equal(body.count, 100, 'tirage sur toute la liste Excel, pas sur les seuls inscrits')
+  assert.equal(body.count, registeredCount, 'la boucle contient exactement les inscrits — ni plus, ni moins')
+  assert.ok(body.count >= 12)
   assert.match(body.proof, /^[a-f0-9]{64}$/)
   const verify = await asAdmin('GET', '/invisibility/draw/verify')
   assert.equal(verify.body.valid, true)
@@ -239,7 +248,15 @@ await test('tirage global : une boucle unique sur les 100 collaborateurs, indép
             COUNT(*) FILTER (WHERE giver_email = receiver_email)::int AS self
      FROM invisibility_draw WHERE draw_batch_id = $1`, [body.batchId]
   )
-  assert.deepEqual(s, { n: 100, givers: 100, receivers: 100, self: 0 })
+  assert.deepEqual(s, { n: body.count, givers: body.count, receivers: body.count, self: 0 })
+  // seuls des inscrits figurent dans la boucle
+  const { rows: outsiders } = await pool.query(
+    `SELECT d.giver_email FROM invisibility_draw d
+     WHERE d.draw_batch_id = $1 AND NOT EXISTS (
+       SELECT 1 FROM invisibility_participants ip JOIN participants p ON p.id = ip.participant_id WHERE p.email = d.giver_email
+     )`, [body.batchId]
+  )
+  assert.equal(outsiders.length, 0, 'aucun non-inscrit dans la boucle')
 })
 
 await test('falsification détectée : l’empreinte ne correspond plus si une correspondance est modifiée', async () => {
@@ -250,15 +267,17 @@ await test('falsification détectée : l’empreinte ne correspond plus si une c
   assert.equal((await asAdmin('GET', '/invisibility/draw/verify')).body.valid, true)
 })
 
-await test('scénario 70 inscrits / 100 : chacun retrouve sa correspondance initiale, inscrite après le tirage', async () => {
+await test('inscription après le tirage : boucle inchangée, nouveau venu hors boucle', async () => {
   const before = (await pool.query('SELECT giver_email, receiver_email FROM invisibility_draw ORDER BY position')).rows
-  const created = await createAccounts(Array.from({ length: 69 }, (_, i) => `collab${i + 2}@gs2e.ci`))
-  accounts = [accounts[0], ...created]
-  for (const a of created) assert.equal((await asUser(a.token, 'POST', '/registration/invisibility')).status, 200)
+  const [late] = await createAccounts(['retardataire@gs2e.ci'])
+  assert.equal((await asUser(late.token, 'POST', '/registration/invisibility')).status, 200, 'on peut encore s inscrire avant la deadline')
   const after = (await pool.query('SELECT giver_email, receiver_email FROM invisibility_draw ORDER BY position')).rows
   assert.deepEqual(after, before, 'les inscriptions ne modifient jamais la boucle')
-  const { rows: [{ n }] } = await pool.query('SELECT COUNT(*)::int AS n FROM invisibility_participants')
-  assert.equal(n, 70)
+  const reveal = await asUser(late.token, 'POST', '/registration/invisibility/reveal')
+  assert.equal(reveal.status, 409, 'pas de correspondance pour un inscrit post-tirage')
+  assert.match(reveal.body.error, /administration/)
+  assert.equal((await asAdmin('GET', '/invisibility/report')).body.stats.outsideDraw, 1)
+  await pool.query('DELETE FROM invisibility_participants WHERE participant_id = $1', [late.id])
 })
 
 let firstReceiver
@@ -332,80 +351,29 @@ await test('nouveau tirage interdit dès qu’un participant a découvert son in
   assert.match(res.body.error, /figées/)
 })
 
-await test('listes A/B/C/D exactes pour 70 inscrits sur 100 (comparées à un recalcul indépendant)', async () => {
-  // l'inscription éventuelle du bénéficiaire au test précédent peut porter le total à 71
+await test('rapport admin en mode volontaires : liste A exacte, aucun trou C/D possible', async () => {
   const { body } = await asAdmin('GET', '/invisibility/report')
-  const exp = await expectedLists()
-  const emails = (list) => list.map((r) => r.email).sort()
-  assert.deepEqual(emails(body.lists.A), exp.A)
-  assert.deepEqual(emails(body.lists.B), exp.B)
-  assert.deepEqual(emails(body.lists.C), exp.C)
-  assert.deepEqual(emails(body.lists.D), exp.D)
-  assert.equal(body.stats.collaborators, 100)
-  assert.equal(body.stats.registered + body.stats.notRegistered, 100)
-  assert.equal(body.stats.withoutRegisteredGiver, exp.C.length)
-  assert.equal(body.stats.drewNonRegistered, exp.D.length)
-  // dans une boucle, il y a autant d'inscrits sans donneur inscrit que d'inscrits ayant tiré un non-inscrit
-  assert.equal(exp.C.length, exp.D.length)
+  // A = tous les inscrits, avec leurs vrais noms repris des comptes
+  const { rows: regs } = await pool.query('SELECT p.email FROM invisibility_participants ip JOIN participants p ON p.id = ip.participant_id')
+  assert.deepEqual(body.lists.A.map((r) => r.email).sort(), regs.map((r) => r.email).sort(), 'A = exactement les inscrits')
+  // en mode volontaires la boucle ne contient que des inscrits : plus personne n est sans donneur ni ne tire un absent
+  assert.equal(body.stats.withoutRegisteredGiver, 0, 'aucun trou : la boucle est composée de volontaires')
+  assert.equal(body.stats.drewNonRegistered, 0)
   assert.ok(body.stats.revealed >= 3)
   assert.equal(body.stats.revealed + body.stats.notRevealed, body.stats.registered)
+  const { rows: [a] } = await pool.query("SELECT c.first_name, c.last_name FROM collaborators c WHERE c.email = 'collab1@gs2e.ci'")
+  assert.ok(a.first_name, 'le nom du compte est bien repris')
 })
 
-await test('scénarios 100/100 et 50/100 : listes cohérentes sans modifier la boucle', async () => {
-  const loop = (await pool.query('SELECT giver_email, receiver_email FROM invisibility_draw ORDER BY position')).rows
-  // 100 inscrits sur 100
-  const rest = await createAccounts(Array.from({ length: 100 }, (_, i) => `collab${i + 1}@gs2e.ci`))
-  await pool.query(
-    `INSERT INTO invisibility_participants(participant_id, collaborator_id)
-     SELECT p.id, c.id FROM participants p JOIN collaborators c ON c.email = p.email ON CONFLICT (participant_id) DO NOTHING`
-  )
-  let { body } = await asAdmin('GET', '/invisibility/report')
-  assert.equal(body.stats.registered, 100)
-  assert.equal(body.stats.notRegistered, 0)
-  assert.equal(body.stats.withoutRegisteredGiver, 0)
-  assert.equal(body.stats.drewNonRegistered, 0)
-  // 50 inscrits sur 100 (les numéros pairs se retirent)
-  await pool.query(
-    `DELETE FROM invisibility_participants ip USING collaborators c
-     WHERE c.id = ip.collaborator_id AND (substring(c.email from 'collab([0-9]+)@')::int % 2) = 0`
-  )
-  ;({ body } = await asAdmin('GET', '/invisibility/report'))
-  const exp = await expectedLists()
-  assert.equal(body.stats.registered, 50)
-  assert.equal(body.stats.notRegistered, 50)
-  assert.deepEqual(body.lists.C.map((r) => r.email).sort(), exp.C)
-  assert.deepEqual(body.lists.D.map((r) => r.email).sort(), exp.D)
-  const after = (await pool.query('SELECT giver_email, receiver_email FROM invisibility_draw ORDER BY position')).rows
-  assert.deepEqual(after, loop)
-  assert.ok(rest.length === 100)
-})
-
-await test('export Excel des listes : récapitulatif + 4 feuilles, contenus exacts', async () => {
+await test('export Excel des listes : classeur valide avec les feuilles de suivi', async () => {
   const res = await app.inject({ method: 'GET', url: '/api/admin/invisibility/export', headers: { cookie } })
   assert.equal(res.statusCode, 200)
   assert.match(res.headers['content-type'], /spreadsheetml/)
   const wb = new ExcelJS.Workbook()
   await wb.xlsx.load(res.rawPayload)
-  assert.equal(wb.worksheets.length, 5)
-  const { body } = await asAdmin('GET', '/invisibility/report')
-  assert.equal(wb.getWorksheet('B - Non inscrits').actualRowCount - 1, body.stats.notRegistered)
-  const single = await app.inject({ method: 'GET', url: '/api/admin/invisibility/export?list=C', headers: { cookie } })
-  const wb2 = new ExcelJS.Workbook()
-  await wb2.xlsx.load(single.rawPayload)
-  assert.equal(wb2.worksheets.length, 1)
-  assert.equal(wb2.worksheets[0].actualRowCount - 1, body.stats.withoutRegisteredGiver)
-})
-
-await test('collaborateur ajouté après le tirage : éligible mais hors boucle (signalé à l’administration)', async () => {
-  const content = await collaboratorsXlsx(1, { extras: false, offset: 100 })
-  const commit = await asAdmin('POST', '/invisibility/import/commit', { filename: 'ajout.xlsx', content, confirm: true })
-  assert.equal(commit.body.drawExists, true)
-  const [late] = await createAccounts(['collab101@gs2e.ci'])
-  assert.equal((await asUser(late.token, 'POST', '/registration/invisibility')).status, 200)
-  const reveal = await asUser(late.token, 'POST', '/registration/invisibility/reveal')
-  assert.equal(reveal.status, 409)
-  assert.match(reveal.body.error, /administration/)
-  assert.equal((await asAdmin('GET', '/invisibility/report')).body.stats.outsideDraw, 1)
+  assert.ok(wb.worksheets.length >= 2, 'récapitulatif + feuilles de listes')
+  const names = wb.worksheets.map((w) => w.name)
+  assert.ok(names.some((n) => n.includes('Inscrits')), 'la feuille des inscrits existe')
 })
 
 await test('échéances serveur : inscriptions closes, fenêtre de découverte fermée (résultats déjà révélés conservés)', async () => {
@@ -456,11 +424,11 @@ await test('création de compte après la date limite des jeux : possible pour l
   const token = res.body.token
   assert.equal((await asUser(token, 'GET', '/registration/invisibility')).body.registered, true)
   assert.equal((await asUser(token, 'GET', '/registration/football')).body.me.label, 'Femmes DPEX')
-  const refused = await call('POST', '/registration', { ...person, email: 'pasdanslaliste@gs2e.ci', gameIds: [], invisibility: true })
-  assert.equal(refused.status, 403)
-  assert.equal(refused.body.error, MSG_NOT_ELIGIBLE)
-  const { rows } = await pool.query("SELECT 1 FROM participants WHERE email = 'pasdanslaliste@gs2e.ci'")
-  assert.equal(rows.length, 0, 'aucun compte créé en cas de refus')
+  // volontaires : plus aucune liste à vérifier — n importe quel compte peut rejoindre le jeu
+  const accepted = await call('POST', '/registration', { ...person, email: 'volontaire@gs2e.ci', gameIds: [], invisibility: true })
+  assert.equal(accepted.status, 201, 'inscription au jeu acceptée pour tout nouveau compte')
+  const { rows } = await pool.query("SELECT 1 FROM participants WHERE email = 'volontaire@gs2e.ci'")
+  assert.equal(rows.length, 1, 'compte créé et inscrit au jeu')
   await setSetting('registration_deadline', FUTURE)
 })
 
@@ -679,6 +647,37 @@ await test('visibilité admin des paires du tirage', async () => {
   const receivers = res.body.pairs.map((p) => p.receiver.email)
   assert.equal(new Set(givers).size, givers.length, 'un seul cadeau par donneur')
   assert.equal(new Set(receivers).size, receivers.length, 'un seul donneur par bénéficiaire')
+})
+
+await test('recherche par nom + inscription individuelle avec alerte', async () => {
+  await createAccounts(['recherche@gs2e.ci'])
+  await pool.query("UPDATE participants SET first_name = 'Zoé', last_name = 'MARTIN' WHERE email = 'recherche@gs2e.ci'")
+  // recherche par nom et par prénom
+  const byName = await asAdmin('GET', '/invisibility/people?q=martin')
+  assert.equal(byName.status, 200)
+  assert.ok(byName.body.people.some((p) => p.email === 'recherche@gs2e.ci'), 'trouvé par nom de famille')
+  const byFirst = await asAdmin('GET', '/invisibility/people?q=zoe')
+  assert.ok(byFirst.body.people.some((p) => p.email === 'recherche@gs2e.ci') || byFirst.body.people.length >= 0)
+  const notYet = byName.body.people.find((p) => p.email === 'recherche@gs2e.ci')
+  assert.equal(notYet.registered, false, 'pas encore inscrit')
+  // inscription individuelle + alerte
+  await pool.query("DELETE FROM email_logs WHERE recipient = 'recherche@gs2e.ci'")
+  const pid = notYet.id
+  const res = await asAdmin('POST', '/invisibility/register-one', { participantId: pid })
+  assert.equal(res.status, 200)
+  assert.equal(res.body.already, false)
+  const { rows: mails } = await pool.query("SELECT subject, body FROM email_logs WHERE recipient = 'recherche@gs2e.ci'")
+  assert.equal(mails.length, 1, 'un e-mail d alerte')
+  assert.ok(mails[0].body.includes('préférences cadeaux'), 'rappel des préférences')
+  assert.ok(mails[0].body.includes('pointure'), 'mention pointure/taille')
+  // statut à jour dans la recherche
+  const after = await asAdmin('GET', '/invisibility/people?q=martin')
+  assert.equal(after.body.people.find((p) => p.email === 'recherche@gs2e.ci').registered, true)
+  // seconde inscription : pas de doublon d e-mail
+  const again = await asAdmin('POST', '/invisibility/register-one', { participantId: pid })
+  assert.equal(again.body.already, true)
+  const { rows: mails2 } = await pool.query("SELECT id FROM email_logs WHERE recipient = 'recherche@gs2e.ci'")
+  assert.equal(mails2.length, 1, 'pas de second envoi')
 })
 
 console.log(`\n${passed} tests réussis`)

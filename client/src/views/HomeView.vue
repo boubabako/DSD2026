@@ -103,6 +103,52 @@
       </div>
     </section>
 
+    <!-- Jeu d'invisibilité (Santa Secret) — volet mis en avant -->
+    <section v-if="data?.invisibility" class="relative overflow-hidden bg-forest py-24">
+      <div class="pointer-events-none absolute -left-24 top-10 h-72 w-72 rounded-full bg-lime/15 blur-3xl" />
+      <div class="pointer-events-none absolute -right-20 bottom-0 h-80 w-80 rounded-full bg-flame/15 blur-3xl" />
+      <div class="container-x relative">
+        <div class="mx-auto max-w-3xl text-center">
+          <span v-reveal class="eyebrow border border-lime/40 bg-white/5 !text-lime">Le grand jeu mystère de fin d'année</span>
+          <h2 v-reveal="80" class="font-display mt-5 text-4xl font-extrabold tracking-tight text-white sm:text-5xl">
+            Jeu d'invisibilité
+            <span class="mt-1 block text-2xl font-extrabold tracking-wide text-lime sm:text-3xl">(SANTA SECRET)</span>
+          </h2>
+          <p v-reveal="140" class="mx-auto mt-4 max-w-xl text-white/70">
+            Chaque participant offre anonymement un cadeau à un collègue tiré au sort — et en reçoit un d'un autre collègue mystère.
+            Personne ne sait qui offre à qui… jusqu'à la distribution des cadeaux{{ data.invisibility.giftDate ? ` le ${formatDate(data.invisibility.giftDate, { weekday: 'long', day: 'numeric', month: 'long' })}` : '' }} !
+          </p>
+        </div>
+        <div v-reveal="200" class="mx-auto mt-10 grid max-w-3xl gap-4 sm:grid-cols-3">
+          <div class="rounded-3xl border border-white/10 bg-white/5 p-5 text-center backdrop-blur">
+            <p class="font-display text-3xl">🎁</p>
+            <p class="mt-2 font-display text-sm font-extrabold text-white">1. Inscrivez-vous</p>
+            <p class="mt-1 text-xs text-white/60">Renseignez vos préférences cadeaux : taille, pointure, idées.</p>
+          </div>
+          <div class="rounded-3xl border border-lime/40 bg-lime/10 p-5 text-center backdrop-blur">
+            <p class="font-display text-3xl">🏺</p>
+            <p class="mt-2 font-display text-sm font-extrabold text-lime">2. Tirez votre invisible</p>
+            <p class="mt-1 text-xs text-white/60">Après le tirage, l'urne animée vous révèle votre collègue mystère.</p>
+          </div>
+          <div class="rounded-3xl border border-white/10 bg-white/5 p-5 text-center backdrop-blur">
+            <p class="font-display text-3xl">🎉</p>
+            <p class="mt-2 font-display text-sm font-extrabold text-white">3. Offrez en secret</p>
+            <p class="mt-1 text-xs text-white/60">Distribution des cadeaux{{ data.invisibility.giftDate ? ` le ${formatDate(data.invisibility.giftDate, { day: 'numeric', month: 'long' })}` : '' }} — suspens garanti.</p>
+          </div>
+        </div>
+        <div v-reveal="260" class="mt-10 flex flex-col items-center gap-3">
+          <RouterLink :to="loggedIn ? '/espace' : '/inscription'" class="group relative inline-flex items-center gap-3 overflow-hidden rounded-full bg-lime px-8 py-4 font-display text-base font-extrabold text-forest shadow-xl shadow-lime/20 transition hover:scale-105">
+            <span>{{ loggedIn ? 'Rejoindre le jeu depuis mon espace' : data.invisibility.open ? 'Participer au Santa Secret' : 'Découvrir le jeu' }}</span>
+            <span class="transition group-hover:translate-x-1">→</span>
+          </RouterLink>
+          <p v-if="data.invisibility.open && data.invisibility.deadline" class="text-xs font-semibold text-lime/80">
+            Inscriptions jusqu'au {{ formatDate(data.invisibility.deadline, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) }}
+          </p>
+          <p v-else-if="!data.invisibility.open" class="text-xs font-semibold text-white/50">Les inscriptions sont closes — le tirage approche…</p>
+        </div>
+      </div>
+    </section>
+
     <!-- Match de football DSD vs DPEX : effectifs publics (noms uniquement) -->
     <section v-if="data?.footballRosters" class="relative overflow-hidden bg-gradient-to-b from-white to-mint py-24">
       <div class="container-x">

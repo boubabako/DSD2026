@@ -4,18 +4,19 @@
     <div class="pointer-events-none absolute -right-10 -top-10 h-40 w-40 animate-spin-slow rounded-full border-[16px] border-lime/15" />
     <div class="pointer-events-none absolute -bottom-12 -left-12 h-36 w-36 rounded-full bg-flame/10 blur-xl" />
 
-    <div class="relative border-b border-forest/10 bg-gradient-to-r from-mint to-lime/10 p-5">
+    <div class="relative border-b border-lime/30 bg-gradient-to-r from-forest via-forest to-[#0a5c35] p-5">
+      <div class="pointer-events-none absolute -right-6 -top-8 h-28 w-28 rounded-full bg-lime/20 blur-2xl" />
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-4">
-          <span class="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-flame text-white shadow-soft">
+          <span class="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-lime text-forest shadow-lg shadow-lime/30">
             <svg class="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="8" width="18" height="4" rx="1" /><path d="M12 8v13M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" /><path d="M12 8s-1.5-4-4-4-2.5 3 0 3h4M12 8s1.5-4 4-4 2.5 3 0 3h-4" /></svg>
           </span>
           <div>
-            <h3 class="font-display text-xl font-extrabold">Mon jeu d'invisibilité</h3>
-            <p class="text-xs text-forest/50">Un cadeau, un collègue, beaucoup de mystère…</p>
+            <h3 class="font-display text-xl font-extrabold text-white">Mon jeu d'invisibilité <span class="text-lime">(Santa Secret)</span></h3>
+            <p class="text-xs text-white/60">Un cadeau, un collègue, beaucoup de mystère…</p>
           </div>
         </div>
-        <span class="chip bg-white/80 px-3 py-1.5 text-xs font-bold text-forest">
+        <span class="chip border border-lime/40 bg-white/10 px-3 py-1.5 text-xs font-bold text-lime">
           Distribution des cadeaux : {{ giftLabel }}
         </span>
       </div>
@@ -29,16 +30,13 @@
         <div v-if="!inv.state.open" class="rounded-2xl bg-mint p-5 text-center text-sm text-forest/60">
           Les inscriptions au jeu d'invisibilité sont closes.
         </div>
-        <div v-else-if="!inv.eligible" class="flex items-start gap-3 rounded-2xl border-2 border-flame/30 bg-flame-100/50 p-4 text-sm text-flame-600">
-          <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9" /><path d="M12 8v4M12 16h.01" /></svg>
-          <span>Il semble que ton adresse e-mail ne figure pas dans la liste des collaborateurs autorisés. Rapproche-toi de l'administration si tu penses qu'il s'agit d'une erreur.</span>
-        </div>
         <div v-else class="text-center">
-          <p class="mx-auto max-w-md text-sm text-forest/60">
-            Ton adresse e-mail figure dans la liste des collaborateurs — tu peux rejoindre le grand jeu d'invisibilité de fin d'année !
+          <p class="font-display text-lg font-extrabold text-forest">Le grand jeu mystère de fin d'année t'attend !</p>
+          <p class="mx-auto mt-1 max-w-md text-sm text-forest/60">
+            Offre anonymement un cadeau à un collègue tiré au sort — et reçois-en un d'un autre collègue mystère. Personne ne sait qui offre à qui…
           </p>
           <button class="btn-flame mt-4" :disabled="busy" @click="register">
-            {{ busy ? 'Vérification…' : "Rejoindre le jeu d'invisibilité" }}
+            {{ busy ? 'Inscription…' : "Rejoindre le jeu d'invisibilité (Santa Secret)" }}
           </button>
           <p class="mt-2 text-xs text-forest/40">Inscriptions jusqu'au {{ deadlineLabel }}</p>
         </div>

@@ -7,7 +7,7 @@ import crypto from 'node:crypto'
 import ExcelJS from 'exceljs'
 import { HttpError, getSettings, isProEmail, isValidEmail, normalizeEmail, cleanText } from '../utils/helpers.js'
 
-export const MSG_ELIGIBLE = 'Ton identité a été vérifiée. Bienvenue dans le jeu d’invisibilité !'
+export const MSG_ELIGIBLE = 'Bienvenue dans le jeu d’invisibilité (Santa Secret) ! Pense à renseigner tes préférences cadeaux.'
 export const MSG_NOT_ELIGIBLE = 'Désolé, ton adresse e-mail ne figure pas dans la liste des collaborateurs autorisés à participer. Rapproche-toi de l’administration si tu penses qu’il s’agit d’une erreur.'
 
 // ---------------------------------------------------------------------------
@@ -275,7 +275,12 @@ export async function generateDraw(db, actor) {
       throw new HttpError(409, `Impossible de refaire le tirage : ${revealed} participant(s) ont déjà découvert leur invisible. Les correspondances sont définitivement figées.`)
     }
   }
-  const { rows } = await db.query('SELECT email FROM collaborators ORDER BY id')
+  // volontaires uniquement : la boucle ne contient que les inscrits au jeu — aucun trou à gérer
+  const { rows } = await db.query(
+    `SELECT p.email FROM invisibility_participants ip
+     JOIN participants p ON p.id = ip.participant_id ORDER BY ip.id`
+  )
+  if (rows.length < 2) throw new HttpError(409, `Impossible de tirer au sort : seulement ${rows.length} inscrit(s) — il en faut au moins 2.`)
   const pairs = buildLoop(secureShuffle(rows.map((r) => r.email)))
   const salt = crypto.randomBytes(32).toString('hex')
   const proof = drawProof(pairs, salt)
@@ -331,14 +336,35 @@ export async function findCollaborator(db, email) {
   return rows[0] || null
 }
 
+// la structure historique exige une ligne collaborateur : elle est créée/complétée
+// automatiquement à partir du compte (plus aucune liste Excel n'est exigée — volontaires uniquement)
+export async function ensureCollaborator(db, { email, firstName = '', lastName = '', department = '' }) {
+  const clean = normalizeEmail(email)
+  const { rows: [existing] } = await db.query('SELECT * FROM collaborators WHERE email = $1', [clean])
+  if (existing) {
+    // complète les noms vides (migration par e-mails) avec ceux du compte si disponibles
+    if ((!existing.first_name || !existing.last_name) && (firstName || lastName)) {
+      await db.query(
+        'UPDATE collaborators SET first_name = COALESCE(NULLIF(first_name, \'\'), $2), last_name = COALESCE(NULLIF(last_name, \'\'), $3) WHERE id = $1',
+        [existing.id, firstName, lastName]
+      )
+    }
+    return existing
+  }
+  const { rows: [created] } = await db.query(
+    'INSERT INTO collaborators(email, first_name, last_name, department) VALUES ($1, $2, $3, $4) RETURNING *',
+    [clean, firstName, lastName, department]
+  )
+  return created
+}
+
 export async function registerInvisibility(db, participantId, { enforceDeadline = true } = {}) {
   const settings = await getSettings(db)
   if (enforceDeadline && !invisibilityState(settings).open) {
     throw new HttpError(403, 'Les inscriptions au jeu d’invisibilité sont closes.')
   }
   const me = await participantEmail(db, participantId)
-  const collaborator = await findCollaborator(db, me.email)
-  if (!collaborator) throw new HttpError(403, MSG_NOT_ELIGIBLE)
+  const collaborator = await ensureCollaborator(db, { email: me.email, firstName: me.first_name, lastName: me.last_name })
   const { rowCount } = await db.query(
     `INSERT INTO invisibility_participants(participant_id, collaborator_id) VALUES ($1, $2)
      ON CONFLICT (participant_id) DO NOTHING`,
@@ -385,7 +411,8 @@ export async function myInvisibility(db, participantId) {
   const state = invisibilityState(settings)
   const me = await participantEmail(db, participantId)
   const { rows: [reg] } = await db.query('SELECT * FROM invisibility_participants WHERE participant_id = $1', [participantId])
-  const eligible = !!(await findCollaborator(db, me.email))
+  // volontaires uniquement : tout détenteur de compte est éligible, plus aucune liste à vérifier
+  const eligible = true
   const out = { state, eligible, registered: !!reg, drawReady: false, revealed: false, receiver: null, preferences: null }
   if (!reg) return out
   out.preferences = { clothingSize: reg.clothing_size, shoeSize: reg.shoe_size, wishlist: reg.wishlist }
@@ -484,10 +511,11 @@ export async function adminReport(db) {
      ORDER BY c.last_name, c.first_name`,
     [batchId]
   )
-  // collaborateurs ajoutés après le tirage (hors boucle)
+  // inscrits arrivés après le tirage (hors boucle) — les simples collaborateurs non inscrits ne comptent pas
   const { rows: [{ outside }] } = await db.query(
     `SELECT COUNT(*)::int AS outside FROM collaborators c
-     WHERE NOT EXISTS (SELECT 1 FROM invisibility_draw d WHERE d.draw_batch_id = $1 AND d.giver_email = c.email)`,
+     WHERE EXISTS (SELECT 1 FROM invisibility_participants ip WHERE ip.collaborator_id = c.id)
+       AND NOT EXISTS (SELECT 1 FROM invisibility_draw d WHERE d.draw_batch_id = $1 AND d.giver_email = c.email)`,
     [batchId]
   )
   const { rows: [{ total }] } = await db.query('SELECT COUNT(*)::int AS total FROM collaborators')
@@ -591,11 +619,11 @@ export async function exportWorkbook(report, which = 'all') {
 
 
 // ---------------------------------------------------------------------------
-// Migration depuis l'ancienne plateforme : des collaborateurs �taient d�j�
-// inscrits au jeu d'invisibilit� ailleurs � on reprend leurs inscriptions ici.
+// Migration depuis l ancienne plateforme : des collaborateurs etaient deja
+// inscrits au jeu d invisibilite ailleurs - on reprend leurs inscriptions ici.
 // ---------------------------------------------------------------------------
 
-// d�coupe une liste d'e-mails saisie librement (lignes, virgules, points-virgules)
+// decoupe une liste d e-mails saisie librement (lignes, virgules, points-virgules)
 export function parseEmailList(text) {
   const entries = String(text || "").split(/[\s,;]+/).map((e) => e.trim()).filter(Boolean)
   const seen = new Set()
@@ -611,7 +639,7 @@ export function parseEmailList(text) {
   return { valid, invalid }
 }
 
-// classement sans rien �crire : qui est d�j� inscrit, qui a un compte, qui doit en cr�er un
+// classement sans rien ecrire : qui est deja inscrit, qui a un compte, qui doit en creer un
 export async function migrationPreview(db, text) {
   const { valid, invalid } = parseEmailList(text)
   const out = { withAccount: [], noAccount: [], alreadyRegistered: [], invalid, total: valid.length }
@@ -632,7 +660,7 @@ export async function commitMigration(db, text, sendMail) {
   const preview = await migrationPreview(db, text)
   const report = { ...preview, collaboratorsAdded: 0, registeredNow: 0, mailsWithAccount: 0, mailsNoAccount: 0 }
   for (const email of parseEmailList(text).valid) {
-    // le collaborateur devient �ligible m�me si son nom est inconnu (compl�t� plus tard via Excel)
+// le collaborateur devient eligible meme si son nom est inconnu (complete plus tard)
     const res = await db.query(
       `INSERT INTO collaborators(email, first_name, last_name) VALUES ($1, '', '')
        ON CONFLICT (email) DO NOTHING RETURNING id`,
@@ -640,20 +668,20 @@ export async function commitMigration(db, text, sendMail) {
     )
     if (res.rows[0]) report.collaboratorsAdded++
   }
-  // inscription automatique des titulaires de compte (contournement �ch�ance : d�cision admin)
+// inscription automatique des titulaires de compte (contournement echeance : decision admin)
   const recipientsMigrated = []
   for (const item of [...preview.withAccount, ...preview.alreadyRegistered]) {
     const { rows: [p] } = await db.query('SELECT id, first_name, email FROM participants WHERE email = $1', [item.email])
-    const collab = await findCollaborator(db, item.email)
-    if (!p || !collab) continue
-    const { rowCount } = await db.query(
-      'INSERT INTO invisibility_participants(participant_id, collaborator_id) VALUES ($1, $2) ON CONFLICT (participant_id) DO NOTHING',
-      [p.id, collab.id]
-    )
-    if (rowCount) report.registeredNow++
+    if (!p) continue
+    try {
+      await registerInvisibility(db, p.id, { enforceDeadline: false })
+      report.registeredNow++
+    } catch (err) {
+      if (err.statusCode !== 409) throw err
+    }
     recipientsMigrated.push(p)
   }
-  // e-mails � envoy�s via le callback pour �viter une d�pendance circulaire avec le mailer
+// e-mails envoyes via le callback pour eviter une dependance circulaire avec le mailer
   for (const p of recipientsMigrated) {
     await sendMail.migrated(p, db)
     report.mailsWithAccount++
@@ -665,7 +693,7 @@ export async function commitMigration(db, text, sendMail) {
   return report
 }
 
-// visibilit� totale du tirage pour l'administration : qui offre � qui, avec suivi de d�couverte
+// visibilite totale du tirage pour l administration : qui offre a qui, avec suivi de decouverte
 export async function drawPairs(db) {
   const batch = await activeBatch(db)
   if (!batch) return { batch: null, pairs: [] }

@@ -143,7 +143,7 @@ export async function publicRoutes(app) {
       exists: !!rows[0],
       registration: registrationState(settings),
       football: footballState(settings),
-      invisibility: invisibilityEnabled(settings) ? { open: invisibilityState(settings).open, eligible: !!(await findCollaborator(pool, email)) } : null
+      invisibility: invisibilityEnabled(settings) ? { open: invisibilityState(settings).open, eligible: true } : null
     }
   })
 
@@ -170,7 +170,7 @@ export async function publicRoutes(app) {
       if (football && !footballState(settings).open) throw new HttpError(403, 'Les inscriptions au match de football sont closes.')
       if (invisibility) {
         if (!invisibilityState(settings).open) throw new HttpError(403, 'Les inscriptions au jeu d’invisibilité sont closes.')
-        if (!(await findCollaborator(db, data.email))) throw new HttpError(403, MSG_NOT_ELIGIBLE)
+        // volontaires uniquement : plus aucune liste Excel à vérifier, registerInvisibility s'en charge
       }
       let participant
       try {

@@ -195,7 +195,7 @@
                 <span class="grid h-8 w-8 place-items-center rounded-xl bg-flame text-white">
                   <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="8" width="18" height="4" rx="1" /><path d="M12 8v13M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" /></svg>
                 </span>
-                Jeu d'invisibilité <span class="text-sm font-semibold text-forest/40">(facultatif)</span>
+                Jeu d'invisibilité <span class="text-flame">(Santa Secret)</span> <span class="text-sm font-semibold text-forest/40">(facultatif)</span>
               </h2>
               <span v-if="invisibilityOpen" :class="['relative h-7 w-12 shrink-0 rounded-full transition', joinInvisibility ? 'bg-lime' : 'bg-forest/15']">
                 <span :class="['absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all', joinInvisibility ? 'left-6' : 'left-1']" />
@@ -204,12 +204,8 @@
             </button>
             <div v-if="joinInvisibility" class="mt-4 animate-pop">
               <p class="text-sm text-forest/60">
-                Offre un cadeau à un collègue tiré au sort… et reçois-en un toi-même ! Ton adresse e-mail sera vérifiée dans la liste des collaborateurs autorisés.
-                Tu découvriras ton invisible dans ton espace, en cliquant sur « Tirer mon invisible ».
-              </p>
-              <p v-if="invisibilityEligible === false" class="mt-2 flex items-center gap-2 rounded-xl bg-flame-100 p-3 text-xs font-semibold text-flame-600">
-                <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9" /><path d="M12 8v4M12 16h.01" /></svg>
-                Attention : ton adresse ne figure pas dans la liste des collaborateurs autorisés — l'inscription à ce volet sera refusée.
+                Offre anonymement un cadeau à un collègue tiré au sort… et reçois-en un d'un autre collègue mystère !
+                Après le tirage, tu découvriras ton invisible dans ton espace, dans une urne animée, en cliquant sur « Tirer mon invisible ».
               </p>
               <!-- préférences cadeaux : visibles uniquement par la personne qui tirera ce participant -->
               <div class="mt-4 rounded-2xl bg-mint/70 p-4">

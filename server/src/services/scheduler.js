@@ -33,7 +33,7 @@ export async function runSchedulerTick(log = console) {
     if (settings.invisibility_enabled !== 'false' && settings.invisibility_deadline && new Date() >= new Date(settings.invisibility_deadline)) {
       const { rows: [batch] } = await pool.query('SELECT id FROM draw_batches LIMIT 1')
       if (!batch) {
-        const { rows: [{ n }] } = await pool.query('SELECT COUNT(*)::int AS n FROM collaborators')
+        const { rows: [{ n }] } = await pool.query('SELECT COUNT(*)::int AS n FROM invisibility_participants')
         if (n >= 2) {
           const { generateDraw } = await import('./invisibility.js')
           const { tx } = await import('../db.js')

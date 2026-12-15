@@ -4,7 +4,7 @@ import { pool, tx } from '../db.js'
 import { HttpError, audit, getSettings, notify } from '../utils/helpers.js'
 import {
   parseCollaboratorsFile, commitCollaborators, generateDraw, verifyDraw, adminReport, exportWorkbook, activeBatch,
-  migrationPreview, commitMigration, drawPairs
+  migrationPreview, commitMigration, drawPairs, registerInvisibility
 } from '../services/invisibility.js'
 import {
   teamRosters, footballMatches, footballState, movePlayer, updateMatch, footballMoves, exportRosters, teamLabel
@@ -168,6 +168,44 @@ export async function adminExtrasRoutes(app, { actor }) {
 
   // visibilité totale du tirage : qui offre à qui, suivi de découverte — réservé à l'admin
   app.get('/invisibility/pairs', async () => drawPairs(pool))
+
+  // recherche de participants par nom ou e-mail (pour les inscrire au jeu un par un)
+  app.get('/invisibility/people', async (request) => {
+    const q = String(request.query.q || '').trim().toLowerCase()
+    if (q.length < 2) return { people: [] }
+    const { rows } = await pool.query(
+      `SELECT p.id, TRIM(p.first_name || ' ' || p.last_name) AS name, p.email,
+              (ip.id IS NOT NULL) AS registered
+       FROM participants p
+       LEFT JOIN invisibility_participants ip ON ip.participant_id = p.id
+       WHERE LOWER(p.first_name || ' ' || p.last_name) LIKE $1
+          OR LOWER(p.last_name || ' ' || p.first_name) LIKE $1
+          OR LOWER(p.email) LIKE $1
+       ORDER BY p.last_name, p.first_name LIMIT 20`,
+      [`%${q}%`]
+    )
+    return { people: rows }
+  })
+
+  // inscription individuelle par l'admin (contournement échéance : décision admin) + alerte e-mail
+  app.post('/invisibility/register-one', async (request) => {
+    const participantId = Number(request.body?.participantId)
+    if (!participantId) throw new HttpError(400, 'Participant requis')
+    const result = await tx(async (db) => {
+      let already = false
+      try {
+        await registerInvisibility(db, participantId, { enforceDeadline: false })
+      } catch (err) {
+        if (err.statusCode !== 409) throw err
+        already = true
+      }
+      const { rows: [p] } = await db.query('SELECT email, first_name FROM participants WHERE id = $1', [participantId])
+      if (!already) await mailInvisibilityMigrated(p, db)
+      await audit(actor(request), 'invisibility.register-one', 'participant', participantId, { already }, db)
+      return { ok: true, already, email: p.email }
+    })
+    return result
+  })
 
   // annonce post-déploiement des deux nouveaux volets à TOUS les participants (une seule fois)
   app.post('/announce-volets', async (request) => {
