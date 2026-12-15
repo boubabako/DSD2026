@@ -413,7 +413,8 @@ export async function myInvisibility(db, participantId) {
   const { rows: [reg] } = await db.query('SELECT * FROM invisibility_participants WHERE participant_id = $1', [participantId])
   // volontaires uniquement : tout détenteur de compte est éligible, plus aucune liste à vérifier
   const eligible = true
-  const out = { state, eligible, registered: !!reg, drawReady: false, revealed: false, receiver: null, preferences: null }
+  const { rows: [{ n: registeredCount }] } = await db.query('SELECT COUNT(*)::int AS n FROM invisibility_participants')
+  const out = { state, eligible, registeredCount, registered: !!reg, drawReady: false, revealed: false, receiver: null, preferences: null }
   if (!reg) return out
   out.preferences = { clothingSize: reg.clothing_size, shoeSize: reg.shoe_size, wishlist: reg.wishlist }
   const { batch, receiverEmail } = await assignmentFor(db, me.email)

@@ -16,9 +16,18 @@
             <p class="text-xs text-white/60">Un cadeau, un collègue, beaucoup de mystère…</p>
           </div>
         </div>
-        <span class="chip border border-lime/40 bg-white/10 px-3 py-1.5 text-xs font-bold text-lime">
-          Distribution des cadeaux : {{ giftLabel }}
-        </span>
+        <div class="flex flex-wrap items-center gap-2">
+          <span v-if="inv" class="chip flex items-center gap-1.5 border border-lime/40 bg-lime/15 px-3 py-1.5 text-xs font-bold text-lime">
+            <span class="relative flex h-2 w-2">
+              <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-lime opacity-75" />
+              <span class="relative inline-flex h-2 w-2 rounded-full bg-lime" />
+            </span>
+            {{ inv.registeredCount ?? 0 }} inscrit{{ (inv.registeredCount ?? 0) > 1 ? 's' : '' }}
+          </span>
+          <span class="chip border border-lime/40 bg-white/10 px-3 py-1.5 text-xs font-bold text-lime">
+            Distribution des cadeaux : {{ giftLabel }}
+          </span>
+        </div>
       </div>
     </div>
 
