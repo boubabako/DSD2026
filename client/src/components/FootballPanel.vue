@@ -115,7 +115,7 @@
                 <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-lime" />{{ p.name }}
               </li>
             </ul>
-            <p v-else class="mt-2.5 text-xs italic text-forest/40">Aucun joueur pour le moment.</p>
+            <p v-else class="mt-2.5 text-xs italic text-forest/40">{{ r.sex === 'F' ? 'Aucune joueuse' : 'Aucun joueur' }} pour le moment.</p>
           </div>
         </div>
       </div>

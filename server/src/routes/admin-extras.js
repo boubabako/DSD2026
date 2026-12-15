@@ -3,12 +3,13 @@
 import { pool, tx } from '../db.js'
 import { HttpError, audit, getSettings, notify } from '../utils/helpers.js'
 import {
-  parseCollaboratorsFile, commitCollaborators, generateDraw, verifyDraw, adminReport, exportWorkbook, activeBatch
+  parseCollaboratorsFile, commitCollaborators, generateDraw, verifyDraw, adminReport, exportWorkbook, activeBatch,
+  migrationPreview, commitMigration, drawPairs
 } from '../services/invisibility.js'
 import {
   teamRosters, footballMatches, footballState, movePlayer, updateMatch, footballMoves, exportRosters, teamLabel
 } from '../services/football.js'
-import { mailInvisibilityRevealOpen, mailNewVoletsAnnouncement } from '../services/mailer.js'
+import { mailInvisibilityRevealOpen, mailNewVoletsAnnouncement, mailInvisibilityMigrated, mailInvisibilityMigrationInvite, mailInvisibilityInvitation } from '../services/mailer.js'
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -124,6 +125,49 @@ export async function adminExtrasRoutes(app, { actor }) {
     await audit(actor(request), 'invisibility.announce', null, null, { recipients: sent })
     return { ok: true, recipients: sent }
   })
+
+  // ---------- migration depuis l'ancienne plateforme ----------
+  // 1. prévisualisation : classe les e-mails sans rien écrire ni envoyer
+  app.post('/invisibility/migration/preview', async (request) => {
+    const text = String(request.body?.emails || '')
+    if (!text.trim()) throw new HttpError(400, 'Colle les e-mails des personnes à migrer.')
+    return migrationPreview(pool, text)
+  })
+
+  // 2. validation : inscription automatique + envoi des alertes différenciées
+  app.post('/invisibility/migration/commit', async (request) => {
+    if (request.body?.confirm !== true) throw new HttpError(400, 'Confirmation requise')
+    const text = String(request.body?.emails || '')
+    if (!text.trim()) throw new HttpError(400, 'Colle les e-mails des personnes à migrer.')
+    const report = await tx(async (db) => {
+      const res = await commitMigration(db, text, { migrated: mailInvisibilityMigrated, invite: mailInvisibilityMigrationInvite })
+      await audit(actor(request), 'invisibility.migration', null, null, {
+        total: res.total, withAccount: res.withAccount.length, noAccount: res.noAccount.length,
+        alreadyRegistered: res.alreadyRegistered.length, registeredNow: res.registeredNow
+      }, db)
+      return res
+    })
+    return report
+  })
+
+  // invitation au jeu pour les participants déjà inscrits (jeux/concours) mais pas encore au jeu d'invisibilité
+  app.post('/invisibility/invite', async (request) => {
+    if (request.body?.confirm !== true) throw new HttpError(400, 'Confirmation requise')
+    const { rows } = await pool.query(
+      `SELECT p.email, p.first_name FROM participants p
+       WHERE NOT EXISTS (SELECT 1 FROM invisibility_participants ip WHERE ip.participant_id = p.id)
+       ORDER BY p.id`
+    )
+    if (!rows.length) return { ok: true, recipients: 0, message: 'Tous les participants sont déjà inscrits au jeu.' }
+    for (const p of rows) await mailInvisibilityInvitation(p)
+    await audit(actor(request), 'invisibility.invite', null, null, { recipients: rows.length })
+    return { ok: true, recipients: rows.length }
+  }
+
+  )
+
+  // visibilité totale du tirage : qui offre à qui, suivi de découverte — réservé à l'admin
+  app.get('/invisibility/pairs', async () => drawPairs(pool))
 
   // annonce post-déploiement des deux nouveaux volets à TOUS les participants (une seule fois)
   app.post('/announce-volets', async (request) => {

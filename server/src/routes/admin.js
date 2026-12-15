@@ -268,8 +268,8 @@ export async function adminRoutes(app) {
 
   app.put('/games/racing-choice', async (request) => {
     const choice = request.body?.choice
-    const names = { nfs: 'NEED FOR SPEED', blur: 'BLUR' }
-    const name = names[choice] || 'NFS / BLUR'
+    const names = { nfs: 'NEED FOR SPEED', blur: 'BLUR', crash: 'CRASH BANDICOOT' }
+    const name = names[choice] || 'NFS / BLUR / CRASH BANDICOOT'
     await pool.query("UPDATE games SET name = $1, updated_at = NOW() WHERE slug = 'racing'", [name])
     await setSettings({ racing_choice: names[choice] ? choice : '' })
     await audit(actor(request), 'game.racing_choice', 'game', null, { choice: name })

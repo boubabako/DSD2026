@@ -12,7 +12,7 @@
       <div class="flex items-center gap-4">
         <span class="grid h-12 w-12 place-items-center rounded-2xl bg-lime text-forest"><GameIcon name="car" /></span>
         <div>
-          <p class="font-display text-lg font-extrabold">Choix définitif : NFS ou BLUR</p>
+          <p class="font-display text-lg font-extrabold">Choix définitif : NFS, BLUR ou Crash Bandicoot</p>
           <p class="text-sm text-white/60">Un seul jeu de course sera proposé. Actuellement : <strong class="text-lime">{{ racing.name }}</strong></p>
         </div>
       </div>
@@ -190,7 +190,7 @@ async function remindUnmatched() {
   } catch (err) { toast(err.message, 'error') } finally { remindBusy.value = false }
 }
 const icons = ['trophy', 'foosball', 'target', 'car', 'fist', 'dice', 'seeds', 'ball', 'gamepad', 'cards', 'chess']
-const racingChoices = [{ value: 'nfs', name: 'NEED FOR SPEED', label: 'Need for Speed' }, { value: 'blur', name: 'BLUR', label: 'Blur' }, { value: '', name: 'NFS / BLUR', label: 'Indécis' }]
+const racingChoices = [{ value: 'nfs', name: 'NEED FOR SPEED', label: 'Need for Speed' }, { value: 'blur', name: 'BLUR', label: 'Blur' }, { value: 'crash', name: 'CRASH BANDICOOT', label: 'Crash Bandicoot' }, { value: '', name: 'NFS / BLUR / CRASH BANDICOOT', label: 'Indécis' }]
 const racing = computed(() => games.value.find((g) => g.slug === 'racing'))
 
 async function load() {

@@ -29,6 +29,20 @@ export async function runSchedulerTick(log = console) {
     await deliverPending()
     await mailMatchReminder()
     const settings = await getSettings()
+    // jeu d'invisibilité : tirage automatique juste après la clôture des inscriptions (une seule fois)
+    if (settings.invisibility_enabled !== 'false' && settings.invisibility_deadline && new Date() >= new Date(settings.invisibility_deadline)) {
+      const { rows: [batch] } = await pool.query('SELECT id FROM draw_batches LIMIT 1')
+      if (!batch) {
+        const { rows: [{ n }] } = await pool.query('SELECT COUNT(*)::int AS n FROM collaborators')
+        if (n >= 2) {
+          const { generateDraw } = await import('./invisibility.js')
+          const { tx } = await import('../db.js')
+          const res = await tx(async (db) => generateDraw(db, { username: 'scheduler' }))
+          done.push(`tirage invisibilité automatique ×${res.count}`)
+          log.info?.(`[scheduler] tirage d'invisibilité généré automatiquement (${res.count} collaborateurs)`)
+        }
+      }
+    }
     // jeu d'invisibilité : annonce automatique (une seule fois) quand la découverte s'ouvre à la date programmée
     if (settings.invisibility_enabled !== 'false' && settings.invisibility_reveal_open && settings.invisibility_announced !== 'true' && new Date() >= new Date(settings.invisibility_reveal_open)) {
       const { rows: [batch] } = await pool.query('SELECT id FROM draw_batches LIMIT 1')

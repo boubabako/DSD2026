@@ -5,7 +5,7 @@
 // le bouton « Tirer mon invisible » ne fait que RÉVÉLER la correspondance déjà attribuée.
 import crypto from 'node:crypto'
 import ExcelJS from 'exceljs'
-import { HttpError, getSettings, isProEmail, normalizeEmail, cleanText } from '../utils/helpers.js'
+import { HttpError, getSettings, isProEmail, isValidEmail, normalizeEmail, cleanText } from '../utils/helpers.js'
 
 export const MSG_ELIGIBLE = 'Ton identité a été vérifiée. Bienvenue dans le jeu d’invisibilité !'
 export const MSG_NOT_ELIGIBLE = 'Désolé, ton adresse e-mail ne figure pas dans la liste des collaborateurs autorisés à participer. Rapproche-toi de l’administration si tu penses qu’il s’agit d’une erreur.'
@@ -587,4 +587,112 @@ export async function exportWorkbook(report, which = 'all') {
     ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF003B20' } }
   }
   return workbook.xlsx.writeBuffer()
+}
+
+
+// ---------------------------------------------------------------------------
+// Migration depuis l'ancienne plateforme : des collaborateurs �taient d�j�
+// inscrits au jeu d'invisibilit� ailleurs � on reprend leurs inscriptions ici.
+// ---------------------------------------------------------------------------
+
+// d�coupe une liste d'e-mails saisie librement (lignes, virgules, points-virgules)
+export function parseEmailList(text) {
+  const entries = String(text || "").split(/[\s,;]+/).map((e) => e.trim()).filter(Boolean)
+  const seen = new Set()
+  const valid = []
+  const invalid = []
+  for (const entry of entries) {
+    const email = normalizeEmail(entry)
+    if (!isValidEmail(email) || !isProEmail(email)) { invalid.push(entry); continue }
+    if (seen.has(email)) continue
+    seen.add(email)
+    valid.push(email)
+  }
+  return { valid, invalid }
+}
+
+// classement sans rien �crire : qui est d�j� inscrit, qui a un compte, qui doit en cr�er un
+export async function migrationPreview(db, text) {
+  const { valid, invalid } = parseEmailList(text)
+  const out = { withAccount: [], noAccount: [], alreadyRegistered: [], invalid, total: valid.length }
+  for (const email of valid) {
+    const { rows: [p] } = await db.query('SELECT id, first_name, last_name FROM participants WHERE email = $1', [email])
+    if (!p) { out.noAccount.push({ email }); continue }
+    const { rows: [reg] } = await db.query('SELECT id FROM invisibility_participants WHERE participant_id = $1', [p.id])
+    const item = { email, firstName: p.first_name, lastName: p.last_name }
+    if (reg) out.alreadyRegistered.push(item)
+    else out.withAccount.push(item)
+  }
+  return out
+}
+
+// migration effective : ajout des collaborateurs manquants, inscription automatique
+// des titulaires de compte, puis envoi des deux types d'e-mails d'alerte
+export async function commitMigration(db, text, sendMail) {
+  const preview = await migrationPreview(db, text)
+  const report = { ...preview, collaboratorsAdded: 0, registeredNow: 0, mailsWithAccount: 0, mailsNoAccount: 0 }
+  for (const email of parseEmailList(text).valid) {
+    // le collaborateur devient �ligible m�me si son nom est inconnu (compl�t� plus tard via Excel)
+    const res = await db.query(
+      `INSERT INTO collaborators(email, first_name, last_name) VALUES ($1, '', '')
+       ON CONFLICT (email) DO NOTHING RETURNING id`,
+      [email]
+    )
+    if (res.rows[0]) report.collaboratorsAdded++
+  }
+  // inscription automatique des titulaires de compte (contournement �ch�ance : d�cision admin)
+  const recipientsMigrated = []
+  for (const item of [...preview.withAccount, ...preview.alreadyRegistered]) {
+    const { rows: [p] } = await db.query('SELECT id, first_name, email FROM participants WHERE email = $1', [item.email])
+    const collab = await findCollaborator(db, item.email)
+    if (!p || !collab) continue
+    const { rowCount } = await db.query(
+      'INSERT INTO invisibility_participants(participant_id, collaborator_id) VALUES ($1, $2) ON CONFLICT (participant_id) DO NOTHING',
+      [p.id, collab.id]
+    )
+    if (rowCount) report.registeredNow++
+    recipientsMigrated.push(p)
+  }
+  // e-mails � envoy�s via le callback pour �viter une d�pendance circulaire avec le mailer
+  for (const p of recipientsMigrated) {
+    await sendMail.migrated(p, db)
+    report.mailsWithAccount++
+  }
+  for (const item of preview.noAccount) {
+    await sendMail.invite(item.email, db)
+    report.mailsNoAccount++
+  }
+  return report
+}
+
+// visibilit� totale du tirage pour l'administration : qui offre � qui, avec suivi de d�couverte
+export async function drawPairs(db) {
+  const batch = await activeBatch(db)
+  if (!batch) return { batch: null, pairs: [] }
+  const { rows } = await db.query(
+    `SELECT d.giver_email, d.receiver_email,
+            cg.first_name AS giver_first, cg.last_name AS giver_last,
+            cr.first_name AS receiver_first, cr.last_name AS receiver_last,
+            cr.department AS receiver_department,
+            (ip.id IS NOT NULL) AS giver_registered,
+            (ip.revealed_at IS NOT NULL) AS giver_revealed,
+            ipr.clothing_size AS receiver_clothing, ipr.shoe_size AS receiver_shoe, ipr.wishlist AS receiver_wishlist
+     FROM invisibility_draw d
+     JOIN collaborators cg ON cg.email = d.giver_email
+     JOIN collaborators cr ON cr.email = d.receiver_email
+     LEFT JOIN participants pg ON pg.email = d.giver_email
+     LEFT JOIN invisibility_participants ip ON ip.participant_id = pg.id
+     LEFT JOIN participants pr ON pr.email = d.receiver_email
+     LEFT JOIN invisibility_participants ipr ON ipr.participant_id = pr.id
+     WHERE d.draw_batch_id = $1
+     ORDER BY cg.last_name, cg.first_name`,
+    [batch.id]
+  )
+  return {
+    batch: { id: batch.id, count: batch.collaborator_count, createdAt: batch.created_at },
+    pairs: rows.map((r) => ({
+      giver: { email: r.giver_email, name: `${r.giver_first} ${r.giver_last}`.trim() || r.giver_email, registered: r.giver_registered, revealed: r.giver_revealed },
+      receiver: { email: r.receiver_email, name: `${r.receiver_first} ${r.receiver_last}`.trim() || r.receiver_email, department: r.receiver_department || '', clothingSize: r.receiver_clothing || '', shoeSize: r.receiver_shoe || '', wishlist: r.receiver_wishlist || '' }
+    }))
+  }
 }

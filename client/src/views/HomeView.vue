@@ -118,14 +118,14 @@
           <div v-for="(r, i) in data.footballRosters" :key="r.key" v-reveal="i * 90" :class="['card animate-pop', r.team === 'DSD' ? 'border-t-4 border-t-forest' : 'border-t-4 border-t-flame']">
             <div class="flex items-center justify-between">
               <h3 class="font-display font-extrabold">{{ r.label }}</h3>
-              <span class="chip bg-mint px-2.5 py-1 text-xs font-bold text-forest">{{ r.count }} joueur{{ r.count > 1 ? 's' : '' }}</span>
+              <span class="chip bg-mint px-2.5 py-1 text-xs font-bold text-forest">{{ r.count }} {{ r.sex === 'F' ? 'joueuse' : 'joueur' }}{{ r.count > 1 ? 's' : '' }}</span>
             </div>
             <ul v-if="r.players.length" class="mt-3 max-h-48 space-y-1.5 overflow-y-auto pr-1 scrollbar-thin">
               <li v-for="p in r.players" :key="p.id" class="flex items-center gap-2 text-sm text-forest/80">
                 <span :class="['h-1.5 w-1.5 shrink-0 rounded-full', r.team === 'DSD' ? 'bg-forest' : 'bg-flame']" />{{ p.name }}
               </li>
             </ul>
-            <p v-else class="mt-3 text-xs italic text-forest/40">Aucun joueur inscrit pour le moment.</p>
+            <p v-else class="mt-3 text-xs italic text-forest/40">{{ r.sex === 'F' ? 'Aucune joueuse inscrite' : 'Aucun joueur inscrit' }} pour le moment.</p>
           </div>
         </div>
         <p v-reveal class="mt-8 text-center text-sm text-forest/60">

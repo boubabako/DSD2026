@@ -602,6 +602,85 @@ await test('babifoot admin : le rappel n envoie des e-mails qu aux sans coéquip
   assert.equal(res2.status, 404, 'jeu inconnu → 404')
 })
 
+// ---------------------------------------------------------------------------
+// Migration depuis l'ancienne plateforme + invitation + visibilité du tirage
+// ---------------------------------------------------------------------------
+await test('migration : classement correct (compte existant / à créer / déjà inscrit / invalide)', async () => {
+  const [m1] = await createAccounts(['mig1@gs2e.ci'])
+  await createAccounts(['mig2@gs2e.ci'])
+  // mig1 déjà inscrit au jeu
+  const { rows: [collab] } = await pool.query(
+    "INSERT INTO collaborators(email, first_name, last_name) VALUES ('mig1@gs2e.ci', 'Mig', 'Un') ON CONFLICT (email) DO NOTHING RETURNING id"
+  )
+  const { rows: [cid] } = await pool.query("SELECT id FROM collaborators WHERE email = 'mig1@gs2e.ci'")
+  await pool.query('INSERT INTO invisibility_participants(participant_id, collaborator_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [m1.id, cid.id])
+  const res = await asAdmin('POST', '/invisibility/migration/preview', { emails: 'mig1@gs2e.ci, mig2@gs2e.ci\nmig3@gs2e.ci; pasunemail\nexterne@gmail.com' })
+  assert.equal(res.status, 200, JSON.stringify(res.body).slice(0, 200))
+  assert.equal(res.body.alreadyRegistered.length, 1, 'mig1 déjà inscrit')
+  assert.equal(res.body.withAccount.length, 1, 'mig2 a un compte')
+  assert.equal(res.body.noAccount.length, 1, 'mig3 sans compte')
+  assert.equal(res.body.invalid.length, 2, 'entrée sans email + gmail refusés')
+})
+
+await test('migration commit : inscription auto + e-mails différenciés', async () => {
+  await pool.query("DELETE FROM email_logs WHERE type IN ('registration','info')")
+  const res = await asAdmin('POST', '/invisibility/migration/commit', { emails: 'mig1@gs2e.ci, mig2@gs2e.ci, mig3@gs2e.ci', confirm: true })
+  assert.equal(res.status, 200, JSON.stringify(res.body).slice(0, 200))
+  assert.equal(res.body.registeredNow, 1, 'mig2 inscrit automatiquement (mig1 l était déjà)')
+  assert.equal(res.body.collaboratorsAdded, 2, 'mig2 et mig3 ajoutés aux collaborateurs')
+  assert.equal(res.body.mailsWithAccount, 2, 'mig1 et mig2 alertés déjà inscrits')
+  assert.equal(res.body.mailsNoAccount, 1, 'mig3 invité à créer un compte')
+  const { rows: mails } = await pool.query(
+    "SELECT recipient, subject, body FROM email_logs WHERE recipient LIKE 'mig%' ORDER BY recipient"
+  )
+  assert.equal(mails.length, 3)
+  const mig2mail = mails.find((m) => m.recipient === 'mig2@gs2e.ci')
+  assert.ok(/inscription est confirmée/.test(mig2mail.subject), 'mig2 : confirmation inscription')
+  assert.ok(mig2mail.body.includes('préférences cadeaux'), 'mig2 : rappel préférences cadeaux')
+  assert.ok(mig2mail.body.includes('pointure'), 'mig2 : mention taille/pointure')
+  const mig3mail = mails.find((m) => m.recipient === 'mig3@gs2e.ci')
+  assert.ok(mig3mail.body.includes('créez votre compte') || mig3mail.body.includes('créer votre compte') || mig3mail.body.includes('Créez votre compte'), 'mig3 : invitation création compte')
+  assert.ok(!mails.some((m) => m.body.includes('http')), 'aucun lien dans les e-mails')
+  // mig2 est bien éligible désormais même sans nouvelle action
+  const { rows: [reg] } = await pool.query('SELECT ip.id FROM invisibility_participants ip JOIN participants p ON p.id = ip.participant_id WHERE p.email = $1', ['mig2@gs2e.ci'])
+  assert.ok(reg, 'mig2 est inscrit au jeu')
+})
+
+await test('invitation : uniquement les comptes non inscrits au jeu', async () => {
+  await createAccounts(['inv1@gs2e.ci'])
+  await pool.query("DELETE FROM email_logs WHERE subject LIKE '%invisibilité est ouvert%'")
+  const res = await asAdmin('POST', '/invisibility/invite', { confirm: true })
+  assert.equal(res.status, 200, JSON.stringify(res.body).slice(0, 200))
+  const { rows: mails } = await pool.query(
+    "SELECT recipient, body FROM email_logs WHERE subject LIKE '%invisibilité est ouvert%' ORDER BY recipient"
+  )
+  assert.ok(mails.length >= 1, 'au moins inv1 reçoit une invitation')
+  assert.ok(mails.some((m) => m.recipient === 'inv1@gs2e.ci'), 'inv1 invité')
+  assert.ok(!mails.some((m) => m.recipient === 'mig2@gs2e.ci'), 'mig2 déjà inscrit n est pas invité')
+  assert.ok(mails[0].body.includes('Tirer mon invisible'), 'le mail mentionne la découverte')
+})
+
+await test('visibilité admin des paires du tirage', async () => {
+  // repartir d un tirage frais sans révélation
+  await pool.query('DELETE FROM invisibility_draw')
+  await pool.query('DELETE FROM draw_batches')
+  const draw = await asAdmin('POST', '/invisibility/draw', { confirm: true })
+  assert.equal(draw.status, 200, JSON.stringify(draw.body).slice(0, 200))
+  const res = await asAdmin('GET', '/invisibility/pairs')
+  assert.equal(res.status, 200)
+  assert.ok(res.body.batch, 'le lot de tirage est décrit')
+  assert.ok(res.body.pairs.length >= 2, 'des paires existent')
+  const p0 = res.body.pairs[0]
+  assert.ok(p0.giver.email && p0.receiver.email, 'donneur et bénéficiaire exposés en clair pour l admin')
+  assert.notEqual(p0.giver.email, p0.receiver.email, 'jamais soi-même')
+  assert.ok('revealed' in p0.giver && 'registered' in p0.giver, 'suivi découverte/inscription présent')
+  // boucle complète : chacun donne une fois et reçoit une fois
+  const givers = res.body.pairs.map((p) => p.giver.email)
+  const receivers = res.body.pairs.map((p) => p.receiver.email)
+  assert.equal(new Set(givers).size, givers.length, 'un seul cadeau par donneur')
+  assert.equal(new Set(receivers).size, receivers.length, 'un seul donneur par bénéficiaire')
+})
+
 console.log(`\n${passed} tests réussis`)
 await app.close()
 await pool.end()

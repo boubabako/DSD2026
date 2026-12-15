@@ -109,6 +109,89 @@
         </div>
       </div>
 
+      <!-- Migration depuis l'ancienne plateforme -->
+      <div class="card mt-6 border-2 border-lime/50">
+        <h2 class="font-display text-lg font-extrabold">Migration — déjà inscrits sur l'ancienne plateforme</h2>
+        <p class="mt-1 text-sm text-forest/60">
+          Collez les e-mails des personnes déjà inscrites au jeu d'invisibilité sur l'autre plateforme (un par ligne, ou séparés par des virgules).
+          Celles qui ont déjà un compte ici seront <strong>inscrites automatiquement</strong> et recevront un e-mail de confirmation leur rappelant de renseigner leurs préférences cadeaux ;
+          celles qui n'ont pas de compte recevront une invitation à en créer un.
+        </p>
+        <div class="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <textarea v-model="migrationText" rows="6" class="input font-mono text-xs" placeholder="prenom.nom@gs2e.ci&#10;autre.collegue@gs2e.ci&#10;…" :disabled="busy" />
+            <div class="mt-2 flex flex-wrap gap-2">
+              <button class="btn-ghost btn-sm" :disabled="busy || !migrationText.trim()" @click="previewMigration">Analyser</button>
+              <button v-if="migrationPreview" class="btn-primary btn-sm" :disabled="busy || !(migrationPreview.total)" @click="commitMigration">
+                {{ busy ? 'Migration…' : `Migrer et alerter (${migrationPreview.total})` }}
+              </button>
+              <button v-if="migrationPreview" class="btn-ghost btn-sm" :disabled="busy" @click="migrationPreview = null">Réinitialiser</button>
+            </div>
+          </div>
+          <div v-if="migrationPreview" class="space-y-2 text-sm animate-pop">
+            <div class="flex flex-wrap gap-2">
+              <span class="chip bg-lime px-2.5 py-1 text-xs font-bold text-forest">{{ migrationPreview.withAccount.length }} avec compte — inscription auto</span>
+              <span class="chip bg-flame-100 px-2.5 py-1 text-xs font-bold text-flame-600">{{ migrationPreview.noAccount.length }} sans compte — invitation</span>
+              <span class="chip bg-mint px-2.5 py-1 text-xs font-bold text-forest/60">{{ migrationPreview.alreadyRegistered.length }} déjà inscrit(s) ici</span>
+              <span v-if="migrationPreview.invalid.length" class="chip bg-red-100 px-2.5 py-1 text-xs font-bold text-red-600">{{ migrationPreview.invalid.length }} invalide(s)</span>
+            </div>
+            <div class="max-h-44 space-y-1 overflow-auto rounded-xl bg-mint p-3 text-xs scrollbar-thin">
+              <p v-for="m in migrationPreview.withAccount" :key="'w' + m.email"><strong>{{ m.firstName }} {{ m.lastName }}</strong> — {{ m.email }} <span class="text-forest">→ inscrit auto + e-mail</span></p>
+              <p v-for="m in migrationPreview.noAccount" :key="'n' + m.email">{{ m.email }} <span class="text-flame-600">→ invitation à créer un compte</span></p>
+              <p v-for="m in migrationPreview.alreadyRegistered" :key="'a' + m.email"><strong>{{ m.firstName }} {{ m.lastName }}</strong> — {{ m.email }} <span class="text-forest/50">→ déjà inscrit, rappel préférences</span></p>
+              <p v-for="(e, i) in migrationPreview.invalid" :key="'i' + i" class="text-red-600">{{ e }} — invalide ou e-mail non professionnel</p>
+            </div>
+          </div>
+          <p v-else class="self-center text-xs italic text-forest/40">L'analyse classe chaque e-mail sans rien enregistrer ni envoyer.</p>
+        </div>
+        <div v-if="migrationReport" class="mt-4 rounded-xl bg-lime/30 p-3 text-sm font-semibold animate-pop">
+          Migration effectuée : {{ migrationReport.registeredNow }} inscription(s) reprise(s), {{ migrationReport.collaboratorsAdded }} collaborateur(s) ajouté(s),
+          {{ migrationReport.mailsWithAccount }} e-mail(s) « déjà inscrit » et {{ migrationReport.mailsNoAccount }} invitation(s) à créer un compte envoyés.
+        </div>
+      </div>
+
+      <!-- Invitation des participants existants -->
+      <div class="card mt-6">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="font-display text-lg font-extrabold">Inviter les participants au jeu</h2>
+            <p class="mt-1 text-sm text-forest/60">Envoie un e-mail d'invitation à tous les participants ayant déjà un compte mais pas encore inscrits au jeu d'invisibilité — sans lien, avec instructions simples.</p>
+          </div>
+          <button class="btn-flame btn-sm" :disabled="busy" @click="inviteAll">Inviter les non-inscrits</button>
+        </div>
+      </div>
+
+      <!-- Correspondances du tirage (visibilité totale admin) -->
+      <div v-if="pairs" class="card mt-6">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="font-display text-lg font-extrabold">Correspondances du tirage <span class="text-sm font-semibold text-forest/40">({{ pairs.pairs.length }})</span></h2>
+            <p class="mt-1 text-sm text-forest/60">Visibilité totale réservée à l'administration : qui offre à qui, et qui a déjà découvert son invisible.</p>
+          </div>
+          <input v-model.trim="pairSearch" class="input !w-64" placeholder="Rechercher un nom…" />
+        </div>
+        <div class="mt-3 max-h-96 overflow-auto scrollbar-thin">
+          <table class="table-x min-w-[620px] text-sm">
+            <thead class="sticky top-0 bg-white"><tr><th>Donneur</th><th>Statut</th><th></th><th>Bénéficiaire</th><th>Service</th><th>Préférences du bénéficiaire</th></tr></thead>
+            <tbody>
+              <tr v-for="(p, i) in filteredPairs" :key="i">
+                <td class="!py-1.5 font-semibold">{{ p.giver.name }}</td>
+                <td class="!py-1.5">
+                  <span v-if="p.giver.revealed" class="chip bg-lime px-2 py-0.5 text-[10px] font-bold text-forest">A découvert</span>
+                  <span v-else-if="p.giver.registered" class="chip bg-forest px-2 py-0.5 text-[10px] font-bold text-lime">Inscrit</span>
+                  <span v-else class="chip bg-mint px-2 py-0.5 text-[10px] font-bold text-forest/50">Non inscrit</span>
+                </td>
+                <td class="!py-1.5 text-forest/40">offre à</td>
+                <td class="!py-1.5 font-semibold">{{ p.receiver.name }}</td>
+                <td class="!py-1.5 text-xs text-forest/60">{{ p.receiver.department || '—' }}</td>
+                <td class="!py-1.5 text-xs text-forest/60">{{ receiverPrefs(p.receiver) }}</td>
+              </tr>
+              <tr v-if="!filteredPairs.length"><td colspan="6" class="py-6 text-center text-forest/40">Aucune correspondance.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       <!-- Listes de suivi -->
       <div class="card mt-6">
         <div class="flex flex-wrap items-center justify-between gap-3">
@@ -195,6 +278,65 @@ const dragging = ref(false)
 const verifyResult = ref(null)
 const tab = ref('A')
 const search = ref('')
+const migrationText = ref('')
+const migrationPreview = ref(null)
+const migrationReport = ref(null)
+const pairs = ref(null)
+const pairSearch = ref('')
+
+const filteredPairs = computed(() => {
+  const q = pairSearch.value.toLowerCase()
+  const list = pairs.value?.pairs || []
+  if (!q) return list
+  return list.filter((p) => `${p.giver.name} ${p.receiver.name}`.toLowerCase().includes(q))
+})
+
+function receiverPrefs(r) {
+  const bits = []
+  if (r.clothingSize) bits.push(`taille ${r.clothingSize}`)
+  if (r.shoeSize) bits.push(`pointure ${r.shoeSize}`)
+  if (r.wishlist) bits.push(r.wishlist.length > 60 ? r.wishlist.slice(0, 60) + '…' : r.wishlist)
+  return bits.join(' · ') || '—'
+}
+
+async function previewMigration() {
+  busy.value = true
+  migrationReport.value = null
+  try {
+    migrationPreview.value = await api.post('/admin/invisibility/migration/preview', { emails: migrationText.value })
+  } catch (err) { toast(err.message, 'error') } finally { busy.value = false }
+}
+
+async function commitMigration() {
+  const n = migrationPreview.value.total
+  const recipients = migrationPreview.value.withAccount.length + migrationPreview.value.alreadyRegistered.length + migrationPreview.value.noAccount.length
+  if (!(await uiConfirm({
+    title: `Migrer ${n} e-mail(s) et envoyer les alertes ?`,
+    message: `${migrationPreview.value.withAccount.length} inscription(s) seront reprises automatiquement.\n${recipients} e-mail(s) seront envoyés (confirmation « déjà inscrit » ou invitation à créer un compte).`,
+    confirmLabel: 'Migrer et envoyer'
+  }))) return
+  busy.value = true
+  try {
+    migrationReport.value = await api.post('/admin/invisibility/migration/commit', { emails: migrationText.value, confirm: true })
+    toast('Migration effectuée et alertes envoyées')
+    migrationText.value = ''
+    migrationPreview.value = null
+    await load()
+  } catch (err) { toast(err.message, 'error') } finally { busy.value = false }
+}
+
+async function inviteAll() {
+  if (!(await uiConfirm({
+    title: 'Inviter les participants au jeu d’invisibilité ?',
+    message: 'Tous les participants ayant un compte mais pas encore inscrits au jeu recevront un e-mail d’invitation (sans lien, avec instructions simples).',
+    confirmLabel: 'Envoyer les invitations'
+  }))) return
+  busy.value = true
+  try {
+    const res = await api.post('/admin/invisibility/invite', { confirm: true })
+    toast(res.recipients ? `${res.recipients} invitation(s) envoyée(s)` : res.message)
+  } catch (err) { toast(err.message, 'error') } finally { busy.value = false }
+}
 
 const listTabs = [
   { key: 'A', short: 'A · Inscrits', hint: 'Collaborateurs ayant confirmé leur participation.' },
@@ -226,14 +368,16 @@ const filteredCollaborators = computed(() => {
 async function load() {
   loading.value = true
   try {
-    const [rep, cols, imp] = await Promise.all([
+    const [rep, cols, imp, prs] = await Promise.all([
       api.get('/admin/invisibility/report'),
       api.get('/admin/invisibility/collaborators'),
-      api.get('/admin/invisibility/imports')
+      api.get('/admin/invisibility/imports'),
+      api.get('/admin/invisibility/pairs')
     ])
     report.value = rep
     collaborators.value = cols
     imports.value = imp
+    pairs.value = prs.batch ? prs : null
   } catch (err) { toast(err.message, 'error') } finally { loading.value = false }
 }
 

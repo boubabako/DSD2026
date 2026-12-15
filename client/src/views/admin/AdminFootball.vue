@@ -58,7 +58,7 @@
           <h3 class="font-display font-extrabold">{{ r.label }} <span class="text-flame">({{ r.count }})</span></h3>
           <div class="mt-3 max-h-80 overflow-auto scrollbar-thin">
             <table class="table-x min-w-[430px] text-sm">
-              <thead><tr><th>Joueur</th><th>E-mail</th><th>Téléphone</th><th></th></tr></thead>
+              <thead><tr><th>{{ r.sex === 'F' ? 'Joueuse' : 'Joueur' }}</th><th>E-mail</th><th>Téléphone</th><th></th></tr></thead>
               <tbody>
                 <tr v-for="p in r.players" :key="p.id">
                   <td class="!py-1.5 font-semibold">{{ p.name }}</td>
@@ -69,7 +69,7 @@
                     <button class="btn-danger btn-sm ml-1 !px-2 !py-1 text-xs" @click="removePlayer(p)">Retirer</button>
                   </td>
                 </tr>
-                <tr v-if="!r.players.length"><td colspan="4" class="py-5 text-center text-forest/40">Aucun joueur inscrit.</td></tr>
+                <tr v-if="!r.players.length"><td colspan="4" class="py-5 text-center text-forest/40">{{ r.sex === 'F' ? 'Aucune joueuse inscrite.' : 'Aucun joueur inscrit.' }}</td></tr>
               </tbody>
             </table>
           </div>

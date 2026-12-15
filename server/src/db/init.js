@@ -9,7 +9,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 export const DEFAULT_GAMES = [
   { slug: 'babifoot', name: 'BABIFOOT', icon: 'foosball', game_mode: 'duo', description: 'Le grand classique du baby-foot : réflexes, précision et ambiance garantie.' },
   { slug: 'call-of-duty', name: 'CALL OF DUTY', icon: 'target', game_mode: 'teams', description: 'Affrontements FPS intenses. Seuls les meilleurs tireurs survivront.' },
-  { slug: 'racing', name: 'NFS / BLUR', icon: 'car', description: 'Course automobile à toute vitesse. Le jeu définitif sera annoncé par l’organisation.' },
+  { slug: 'racing', name: 'NFS / BLUR / CRASH BANDICOOT', icon: 'car', description: 'Course automobile à toute vitesse : Need for Speed, Blur ou Crash Bandicoot. Le jeu définitif sera annoncé par l’organisation.' },
   { slug: 'tekken', name: 'TEKKEN', icon: 'fist', description: 'Combats en un contre un. Combos, garde et sang-froid.' },
   { slug: 'ludo', name: 'LUDO', icon: 'dice', description: 'Le jeu de plateau qui fait vibrer les bureaux. Stratégie et un peu de chance.' },
   { slug: 'awale', name: 'AWALÉ', icon: 'seeds', description: 'Le jeu de semailles africain : calcul, anticipation et tradition.' },
@@ -89,6 +89,13 @@ export async function initDb() {
       )
     }
   }
+
+  // migration douce : renommage du jeu de course (Crash Bandicoot possible)
+  await pool.query(
+    `UPDATE games SET name = 'NFS / BLUR / CRASH BANDICOOT',
+       description = 'Course automobile à toute vitesse : Need for Speed, Blur ou Crash Bandicoot. Le jeu définitif sera annoncé par l’organisation.'
+     WHERE slug = 'racing' AND name IN ('NFS / BLUR', 'NFS')`
+  )
 
   const { rows } = await pool.query('SELECT COUNT(*)::int AS count FROM admin_users')
   if (rows[0].count === 0) {

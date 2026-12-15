@@ -624,6 +624,72 @@ export async function mailNewVoletsAnnouncement(db = pool) {
   return rows.length
 }
 
+// Migration : la personne était inscrite au jeu d'invisibilité sur l'ancienne plateforme.
+// Elle a un compte ici → elle est automatiquement inscrite ; on lui rappelle de renseigner ses préférences.
+export async function mailInvisibilityMigrated(participant, db = pool) {
+  const settings = await getSettings(db)
+  await queueEmail({
+    to: participant.email,
+    type: 'registration',
+    priority: 3,
+    subject: `Jeu d'invisibilité : votre inscription est confirmée`,
+    body: template('Inscription migrée', [
+      `Bonjour ${participant.first_name},`,
+      ``,
+      `Vous étiez inscrit(e) au jeu d'invisibilité sur l'ancienne plateforme : bonne nouvelle, votre inscription a été reprise automatiquement sur la plateforme des festivités TORONTO 2026. Vous n'avez rien à refaire.`,
+      ``,
+      `UNE SEULE CHOSE IMPORTANTE : renseignez vos préférences cadeaux — taille de vêtement, pointure et idées de cadeaux. Elles seront visibles uniquement par la personne qui vous tirera au sort, et l'aideront à vous faire vraiment plaisir.`,
+      ``,
+      `Pour cela, connectez-vous à votre espace personnel sur la plateforme avec votre adresse e-mail et votre mot de passe : la section « Mes préférences cadeaux » vous attend dans le jeu d'invisibilité.`,
+      ``,
+      `Quand le tirage aura eu lieu, vous cliquerez sur « Tirer mon invisible » dans votre espace pour découvrir, dans une urne animée, le collègue à qui vous offrirez un cadeau. Distribution des cadeaux : ${fmtDate(settings.invisibility_gift_date || '2026-12-30')}.`
+    ], settings)
+  }, db)
+}
+
+// Migration sans compte : invitation à créer un compte et à rejoindre le jeu
+export async function mailInvisibilityMigrationInvite(email, db = pool) {
+  const settings = await getSettings(db)
+  await queueEmail({
+    to: email,
+    type: 'registration',
+    priority: 3,
+    subject: `Jeu d'invisibilité : votre inscription vous attend sur la nouvelle plateforme`,
+    body: template('Créez votre compte', [
+      `Bonjour,`,
+      ``,
+      `Vous étiez inscrit(e) au jeu d'invisibilité sur l'ancienne plateforme. Les festivités ont désormais leur nouvelle plateforme TORONTO 2026, et votre inscription au jeu vous y attend.`,
+      ``,
+      `Pour la retrouver, créez votre compte sur la plateforme avec cette même adresse e-mail professionnelle, puis :`,
+      `1. cochez le jeu d'invisibilité lors de votre inscription,`,
+      `2. renseignez vos préférences cadeaux : taille de vêtement, pointure et idées de cadeaux — elles ne seront visibles que par la personne qui vous tirera au sort.`,
+      ``,
+      `Quand le tirage aura eu lieu, vous cliquerez sur « Tirer mon invisible » dans votre espace personnel pour découvrir le collègue à qui vous offrirez un cadeau. Distribution des cadeaux : ${fmtDate(settings.invisibility_gift_date || '2026-12-30')}.`
+    ], settings)
+  }, db)
+}
+
+// Invitation au jeu d'invisibilité pour les participants déjà inscrits aux jeux et concours
+export async function mailInvisibilityInvitation(participant, db = pool) {
+  const settings = await getSettings(db)
+  await queueEmail({
+    to: participant.email,
+    type: 'info',
+    priority: 4,
+    subject: `Nouveau : le jeu d'invisibilité est ouvert !`,
+    body: template('Jeu d’invisibilité', [
+      `Bonjour ${participant.first_name},`,
+      ``,
+      `Le grand jeu d'invisibilité de fin d'année est ouvert ! Le principe : chaque participant offre anonymement un cadeau à un collègue tiré au sort — et en reçoit un d'un autre collègue mystère.`,
+      ``,
+      `Pour participer : connectez-vous à votre espace personnel sur la plateforme avec votre adresse e-mail et votre mot de passe, puis rejoignez le jeu d'invisibilité. Pensez à renseigner vos préférences cadeaux (taille de vêtement, pointure, idées) : elles aideront la personne qui vous tirera au sort, et ne seront visibles que par elle.`,
+      `Vous pouvez aussi cocher le jeu d'invisibilité directement en modifiant votre inscription.`,
+      ``,
+      `Inscriptions jusqu'au ${fmtDateTime(settings.invisibility_deadline)}. Le tirage aura lieu juste après la clôture : vous cliquerez ensuite sur « Tirer mon invisible » pour découvrir votre collègue dans une urne animée. Distribution des cadeaux : ${fmtDate(settings.invisibility_gift_date || '2026-12-30')}.`
+    ], settings)
+  }, db)
+}
+
 // Rappel babifoot : le participant n'a pas encore de coéquipier — sans lien, instructions simples
 export async function mailNoTeammateReminder(participant, gameName, db = pool) {
   const settings = await getSettings(db)
