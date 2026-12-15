@@ -124,7 +124,13 @@ export async function publicRoutes(app) {
       registration: registrationState(settings),
       football: footballState(settings),
       footballRosters: await teamRosters(pool),
-      invisibility: invisibilityEnabled(settings) ? (({ open, deadline, giftDate }) => ({ open, deadline, giftDate }))(invisibilityState(settings)) : null,
+      invisibility: invisibilityEnabled(settings)
+        ? {
+            ...(({ open, deadline, giftDate }) => ({ open, deadline, giftDate }))(invisibilityState(settings)),
+            // nombre d inscrits en temps réel — affiché publiquement sur l accueil
+            registered: (await pool.query('SELECT COUNT(*)::int AS n FROM invisibility_participants')).rows[0].n
+          }
+        : null,
       games,
       anyPublished: games.some((g) => g.published),
       participants: stats[0].participants,

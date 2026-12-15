@@ -137,6 +137,14 @@
           </div>
         </div>
         <div v-reveal="260" class="mt-10 flex flex-col items-center gap-3">
+          <div class="flex items-center gap-2.5 rounded-full border border-lime/40 bg-white/5 px-5 py-2">
+            <span class="relative flex h-2.5 w-2.5">
+              <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-lime opacity-75" />
+              <span class="relative inline-flex h-2.5 w-2.5 rounded-full bg-lime" />
+            </span>
+            <span class="font-display text-lg font-extrabold text-lime"><AnimatedNumber :value="data.invisibility.registered || 0" /></span>
+            <span class="text-sm font-semibold text-white/70">inscrit{{ data.invisibility.registered > 1 ? 's' : '' }} au jeu</span>
+          </div>
           <RouterLink :to="loggedIn ? '/espace' : '/inscription'" class="group relative inline-flex items-center gap-3 overflow-hidden rounded-full bg-lime px-8 py-4 font-display text-base font-extrabold text-forest shadow-xl shadow-lime/20 transition hover:scale-105">
             <span>{{ loggedIn ? 'Rejoindre le jeu depuis mon espace' : data.invisibility.open ? 'Participer au Santa Secret' : 'Découvrir le jeu' }}</span>
             <span class="transition group-hover:translate-x-1">→</span>
@@ -234,15 +242,20 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted } from 'vue'
 import HeroDecor from '../components/HeroDecor.vue'
 import CountdownTimer from '../components/CountdownTimer.vue'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
 import GameIcon from '../components/GameIcon.vue'
-import { participantAuth, site } from '../store'
+import { loadOverview, participantAuth, site } from '../store'
 import { formatDate, timeAgo } from '../utils'
 
 const loggedIn = computed(() => participantAuth.loggedIn)
+
+// rafraîchissement léger : le compteur d'inscrits du Santa Secret reste à jour en direct
+let refreshTimer
+onMounted(() => { refreshTimer = setInterval(() => loadOverview(true), 30000) })
+onBeforeUnmount(() => clearInterval(refreshTimer))
 
 const data = computed(() => site.data)
 const s = computed(() => data.value?.settings || {})
