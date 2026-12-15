@@ -90,6 +90,14 @@ export async function initDb() {
     }
   }
 
+  // migration douce : noms des collaborateurs migrés repris depuis leurs comptes
+  // (la première version de la migration insérait des noms vides)
+  await pool.query(
+    `UPDATE collaborators c SET first_name = p.first_name, last_name = p.last_name
+     FROM participants p
+     WHERE p.email = c.email AND (c.first_name = '' OR c.last_name = '')`
+  )
+
   // migration douce : renommage du jeu de course (Crash Bandicoot possible)
   await pool.query(
     `UPDATE games SET name = 'NFS / BLUR / CRASH BANDICOOT',

@@ -470,14 +470,17 @@ export async function adminReport(db) {
   const batch = await activeBatch(db)
   const batchId = batch?.id || 0
 
-  // A — collaborateurs inscrits
+  // A — collaborateurs inscrits (noms repris des comptes si la ligne collaborateur est vide — migrations anciennes)
   const { rows: listA } = await db.query(
-    `SELECT c.last_name, c.first_name, c.email, c.department, ip.created_at AS registered_at, ip.revealed_at,
+    `SELECT COALESCE(NULLIF(c.last_name, ''), p.last_name) AS last_name,
+            COALESCE(NULLIF(c.first_name, ''), p.first_name) AS first_name,
+            c.email, c.department, ip.created_at AS registered_at, ip.revealed_at,
             (d.giver_email IS NOT NULL) AS in_draw
      FROM invisibility_participants ip
      JOIN collaborators c ON c.id = ip.collaborator_id
+     LEFT JOIN participants p ON p.id = ip.participant_id
      LEFT JOIN invisibility_draw d ON d.draw_batch_id = $1 AND d.giver_email = c.email
-     ORDER BY c.last_name, c.first_name`,
+     ORDER BY last_name, first_name`,
     [batchId]
   )
   // B — collaborateurs non inscrits
@@ -699,8 +702,10 @@ export async function drawPairs(db) {
   if (!batch) return { batch: null, pairs: [] }
   const { rows } = await db.query(
     `SELECT d.giver_email, d.receiver_email,
-            cg.first_name AS giver_first, cg.last_name AS giver_last,
-            cr.first_name AS receiver_first, cr.last_name AS receiver_last,
+            COALESCE(NULLIF(cg.first_name, ''), pg.first_name, '') AS giver_first,
+            COALESCE(NULLIF(cg.last_name, ''), pg.last_name, '') AS giver_last,
+            COALESCE(NULLIF(cr.first_name, ''), pr.first_name, '') AS receiver_first,
+            COALESCE(NULLIF(cr.last_name, ''), pr.last_name, '') AS receiver_last,
             cr.department AS receiver_department,
             (ip.id IS NOT NULL) AS giver_registered,
             (ip.revealed_at IS NOT NULL) AS giver_revealed,

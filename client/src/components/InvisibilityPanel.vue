@@ -50,9 +50,8 @@
           </span>
           Tu es bien inscrit ! Le grand tirage n'a pas encore eu lieu — l'urne arrivera ici très bientôt.
         </div>
-        <div v-if="inv.state.open" class="mt-3 flex items-center justify-between gap-2 border-t border-forest/10 pt-3">
-          <p class="text-xs text-forest/40">Tu peux te désinscrire librement jusqu'à la clôture des inscriptions ({{ deadlineLabel }}).</p>
-          <button class="btn-ghost btn-sm shrink-0 !text-flame-600" :disabled="busy" @click="unregister">Se désinscrire</button>
+        <div v-if="inv.state.open" class="mt-3 border-t border-forest/10 pt-3 text-right">
+          <button class="btn-ghost btn-sm !text-flame-600" :disabled="busy" @click="unregister">Se désinscrire</button>
         </div>
       </div>
 
