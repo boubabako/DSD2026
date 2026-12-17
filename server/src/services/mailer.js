@@ -709,3 +709,42 @@ export async function mailNoTeammateReminder(participant, gameName, db = pool) {
     ], settings)
   }, db)
 }
+
+// Duo formé automatiquement après la date limite (acceptation automatique ou appariement aléatoire)
+export async function mailDuoAutoFormed(members, gameName, db = pool) {
+  const settings = await getSettings(db)
+  for (const m of members) {
+    const mate = members.find((x) => x.id !== m.id)
+    await queueEmail({
+      to: m.email,
+      type: 'team',
+      priority: 3,
+      subject: `${gameName} : votre coéquipier est ${mate ? mate.name : ''} !`,
+      body: template('Duo formé automatiquement', [
+        `Bonjour ${m.first_name || m.name},`,
+        ``,
+        `Les inscriptions au ${gameName} sont closes et les équipes ont été complétées automatiquement : vous jouerez avec ${mate ? mate.name : ''} !`,
+        ``,
+        `Retrouvez votre équipe dans votre espace personnel sur la plateforme. Bon match à vous deux !`
+      ], settings)
+    }, db)
+  }
+}
+
+// Participant sans coéquipier (nombre impair de solos) : non apte à compétir au babifoot
+export async function mailDuoExcluded(participant, gameName, db = pool) {
+  const settings = await getSettings(db)
+  await queueEmail({
+    to: participant.email,
+    type: 'team',
+    priority: 2,
+    subject: `${gameName} : pas de coéquipier disponible`,
+    body: template('Sans coéquipier', [
+      `Bonjour ${participant.first_name},`,
+      ``,
+      `Les inscriptions au ${gameName} sont closes et les duos ont été formés automatiquement. Malheureusement, le nombre de participants sans coéquipier était impair et aucun partenaire n’était disponible pour vous : vous n’êtes donc pas apte à compétir au ${gameName} cette année.`,
+      ``,
+      `Votre inscription aux autres jeux et activités des festivités reste bien sûr valable. Rapprochez-vous du commissaire si vous pensez qu’il s’agit d’une erreur.`
+    ], settings)
+  }, db)
+}

@@ -52,6 +52,32 @@ export async function runSchedulerTick(log = console) {
         done.push(`ouverture invisibilité annoncée ×${n}`)
       }
     }
+    // babifoot : appariement automatique des duos juste après la date limite des inscriptions (une seule fois)
+    if (settings.registration_deadline && settings.duo_autopair_done !== 'true' && new Date() >= new Date(settings.registration_deadline)) {
+      const { tx } = await import('../db.js')
+      const { autoPairDuoGames } = await import('./teams.js')
+      const { mailDuoAutoFormed, mailDuoExcluded } = await import('./mailer.js')
+      // les e-mails ne sont empilés qu'après validation définitive de la transaction
+      const events = []
+      const notify = async (ev) => { events.push(ev) }
+      const report = await tx(async (db) => {
+        const rep = await autoPairDuoGames(db, notify)
+        await db.query("INSERT INTO settings(key, value) VALUES ('duo_autopair_done', 'true') ON CONFLICT (key) DO UPDATE SET value = 'true'")
+        const { audit } = await import('../utils/helpers.js')
+        await audit('scheduler', 'duo.autopair', 'games', null, rep, db)
+        return rep
+      })
+      for (const ev of events) {
+        try {
+          if (ev.kind === 'excluded') await mailDuoExcluded(ev.participant, ev.gameName)
+          else await mailDuoAutoFormed(ev.members, ev.gameName)
+        } catch { /* l'e-mail restera en file, ne bloque rien */ }
+      }
+      const pairs = report.reduce((acc, g) => acc + g.autoAccepted.length + g.randomPairs.length, 0)
+      const excluded = report.filter((g) => g.excluded).length
+      done.push(`appariement babifoot auto ×${pairs} duo(s)${excluded ? `, ${excluded} exclu(s)` : ''}`)
+      log.info?.(`[scheduler] appariement automatique babifoot : ${pairs} duo(s) formé(s)`)
+    }
     if (settings.competition_start) {
       const start = new Date(settings.competition_start)
       const daysLeft = Math.ceil((start.getTime() - Date.now()) / 86400000)

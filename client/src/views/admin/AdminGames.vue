@@ -21,6 +21,35 @@
       </div>
     </div>
 
+    <!-- Conformité des formats après la date limite : participants « hors format » + proposition de structure -->
+    <div class="card mt-6 border-2 border-forest/10">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="font-display text-lg font-extrabold">Conformité des formats de compétition</h2>
+          <p class="mt-0.5 text-sm text-forest/60">Participants qui ne rentrent pas dans le format de leur jeu — à juger avant de générer les compétitions.</p>
+        </div>
+        <button class="btn-primary btn-sm" :disabled="formatBusy" @click="loadFormatReport">{{ formatBusy ? 'Analyse…' : 'Régénérer la proposition' }}</button>
+      </div>
+      <div v-if="formatReport" class="mt-4 space-y-3">
+        <div v-for="fg in formatReport.games" :key="fg.gameId" class="rounded-2xl border p-4" :class="fg.issues.some((i) => i.severity === 'error') ? 'border-flame/40 bg-flame-100/30' : fg.issues.length ? 'border-amber-300 bg-amber-50/50' : 'border-lime/50 bg-lime/5'">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h3 class="font-display font-extrabold">{{ fg.name }}</h3>
+            <span class="chip bg-mint px-2 py-0.5 text-[10px] font-bold text-forest/70">{{ fg.participants }} inscrit{{ fg.participants > 1 ? 's' : '' }}</span>
+            <span v-if="fg.proposal" class="text-xs font-semibold text-forest/60">{{ fg.proposal.label }}</span>
+          </div>
+          <p v-if="fg.proposal?.detail" class="mt-1 text-xs text-forest/50">{{ fg.proposal.detail }}</p>
+          <div v-if="fg.issues.length" class="mt-2 space-y-1">
+            <div v-for="(iss, k) in fg.issues" :key="k" class="flex items-start gap-2 text-xs" :class="iss.severity === 'error' ? 'text-flame-600 font-semibold' : iss.severity === 'warning' ? 'text-amber-700' : 'text-forest/50'">
+              <svg class="mt-0.5 h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="9" /><path d="M12 8v4M12 16h.01" /></svg>
+              <span>{{ iss.player ? `${iss.player.name} (${iss.player.email}) — ` : '' }}{{ iss.label }}</span>
+            </div>
+          </div>
+          <p v-else class="mt-1.5 text-xs font-semibold text-forest/60">Tout le monde rentre dans le format.</p>
+        </div>
+      </div>
+      <p v-else class="mt-3 text-sm text-forest/40">Cliquez sur « Régénérer la proposition » pour analyser les inscrits de chaque jeu.</p>
+    </div>
+
     <div class="mt-6 grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
       <article v-for="g in games" :key="g.id" :class="['card p-5 transition', !g.active ? 'opacity-60' : '']">
         <div class="flex items-start gap-4">
@@ -166,6 +195,15 @@ const formats = ref({})
 const form = ref(null)
 const teamsView = ref(null)
 const error = ref('')
+const formatReport = ref(null)
+const formatBusy = ref(false)
+
+async function loadFormatReport() {
+  formatBusy.value = true
+  try {
+    formatReport.value = await api.get('/admin/format-report')
+  } catch (err) { toast(err.message, 'error') } finally { formatBusy.value = false }
+}
 
 async function openTeams(g) {
   teamsView.value = null
@@ -198,7 +236,7 @@ async function load() {
   games.value = res.games
   formats.value = res.formats
 }
-onMounted(load)
+onMounted(() => { load(); loadFormatReport() })
 
 function openForm(g) {
   error.value = ''

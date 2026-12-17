@@ -207,6 +207,12 @@ export async function adminExtrasRoutes(app, { actor }) {
     return result
   })
 
+  // rapport de conformité des formats après la deadline : participants « hors format » + proposition de structure
+  app.get('/format-report', async () => {
+    const { formatReport } = await import('../services/formats.js')
+    return formatReport(pool)
+  })
+
   // annonce post-déploiement des deux nouveaux volets à TOUS les participants (une seule fois)
   app.post('/announce-volets', async (request) => {
     if (request.body?.confirm !== true) throw new HttpError(400, 'Confirmation requise')

@@ -719,6 +719,93 @@ await test('désinscription impossible pour un membre de la boucle du tirage', a
   assert.match(res.body.error, /boucle/)
 })
 
+// ---------------------------------------------------------------------------
+// Appariement automatique des duos après la deadline + rapport hors format
+// ---------------------------------------------------------------------------
+await test('appariement auto babifoot : invitation interne validée, externe ignorée, solos appariés, impair exclu', async () => {
+  const { rows: [game] } = await pool.query("SELECT id FROM games WHERE game_mode = 'duo' LIMIT 1")
+  const [e, f, g] = await createAccounts(['duo.e@gs2e.ci', 'duo.f@gs2e.ci', 'duo.g@gs2e.ci'])
+  for (const p of [e, f, g]) {
+    await pool.query(
+      'INSERT INTO registration_games(registration_id, game_id) SELECT id, $2 FROM registrations WHERE participant_id = $1 ON CONFLICT DO NOTHING',
+      [p.id, game.id]
+    )
+  }
+  const { rows: [cPart] } = await pool.query("SELECT id FROM participants WHERE email = 'duo.c@gs2e.ci'")
+  const { rows: [fPart] } = await pool.query("SELECT id FROM participants WHERE email = 'duo.f@gs2e.ci'")
+  // cas 1 : c (sans équipe) a invité e (inscrit au jeu) — en attente → doit devenir duo automatique
+  await pool.query(
+    "INSERT INTO team_invitations(game_id, inviter_id, invitee_id, invitee_email) VALUES ($1, $2, $3, 'duo.e@gs2e.ci')",
+    [game.id, cPart.id, e.id]
+  )
+  // cas 3 : f a invité un e-mail sans compte sur la plateforme — doit être ignorée
+  await pool.query(
+    "INSERT INTO team_invitations(game_id, inviter_id, invitee_id, invitee_email) VALUES ($1, $2, NULL, 'externe@gs2e.ci')",
+    [game.id, fPart.id]
+  )
+  await pool.query("DELETE FROM email_logs WHERE type = 'team'")
+  const { autoPairDuoGames } = await import('../src/services/teams.js')
+  const events = []
+  const report = await autoPairDuoGames(pool, async (ev) => { events.push(ev) })
+  const rep = report.find((r) => r.gameId === game.id)
+  assert.equal(rep.autoAccepted.length, 1, 'un duo par acceptation automatique (c + e)')
+  const autoIds = rep.autoAccepted[0].map((m) => m.id).sort((x, y) => x - y)
+  assert.deepEqual(autoIds, [cPart.id, e.id].sort((x, y) => x - y), 'c et e forment le duo')
+  assert.ok(rep.cancelledInvitations >= 1, 'l invitation vers l externe est ignorée')
+  const { rows: pend } = await pool.query("SELECT id FROM team_invitations WHERE game_id = $1 AND status = 'pending'", [game.id])
+  assert.equal(pend.length, 0, 'plus aucune invitation en attente après le traitement')
+  // solos restants : d (ancien), f, g → 3 → un duo aléatoire + un exclu
+  assert.equal(rep.randomPairs.length, 1, 'un duo aléatoire parmi les solos')
+  assert.ok(rep.excluded, 'le soliste impair est exclu')
+  // vérification en base : chaque joueur du jeu est dans au plus une équipe
+  const { rows: dupes } = await pool.query(
+    `SELECT tm.participant_id, COUNT(*)::int AS n FROM team_members tm JOIN teams t ON t.id = tm.team_id
+     WHERE t.game_id = $1 GROUP BY tm.participant_id HAVING COUNT(*) > 1`, [game.id]
+  )
+  assert.equal(dupes.length, 0, 'personne n est dans deux équipes')
+  // e-mails : duo formé pour les deux membres + exclusion pour le soliste
+  assert.ok(events.filter((ev) => ev.kind !== 'excluded').length >= 2, 'notification des duos formés')
+  assert.ok(events.some((ev) => ev.kind === 'excluded'), 'notification de l exclu')
+  // simuler l envoi réel des e-mails (comme le planificateur) et vérifier le contenu
+  const { mailDuoAutoFormed, mailDuoExcluded } = await import('../src/services/mailer.js')
+  for (const ev of events) {
+    if (ev.kind === 'excluded') await mailDuoExcluded(ev.participant, ev.gameName)
+    else await mailDuoAutoFormed(ev.members, ev.gameName)
+  }
+  const { rows: mails } = await pool.query("SELECT recipient, subject, body FROM email_logs WHERE type = 'team' ORDER BY recipient")
+  const excludedMail = mails.find((m) => m.subject.includes('pas de coéquipier'))
+  assert.ok(excludedMail, 'e-mail d exclusion envoyé')
+  assert.ok(/pas apte à compétir/.test(excludedMail.body), 'l exclu est informé qu il n est pas apte à compétir')
+  const duoMails = mails.filter((m) => m.subject.includes('votre coéquipier est'))
+  assert.ok(duoMails.length >= 2, 'les membres des duos sont informés de leur coéquipier')
+})
+
+await test('rapport hors format admin : solos babifoot signalés, tables de 4 et draft proposés', async () => {
+  const res = await asAdmin('GET', '/format-report')
+  assert.equal(res.status, 200, JSON.stringify(res.body).slice(0, 200))
+  assert.ok(Array.isArray(res.body.games) && res.body.games.length >= 5, 'tous les jeux analysés')
+  const babi = res.body.games.find((g) => g.mode === 'duo')
+  assert.ok(babi, 'le babifoot est analysé')
+  // exactement un solo restant (l exclu du test précédent)
+  assert.equal(babi.issues.filter((i) => i.severity === 'error').length, 1, 'un seul joueur hors format (impair)')
+  assert.ok(babi.issues[0].player.email, 'le joueur est identifié pour le jugement de l admin')
+  assert.ok(babi.proposal.label.includes('équipe'), 'proposition de structure présente')
+  const withPlayers = res.body.games.filter((g) => g.participants > 0)
+  assert.ok(withPlayers.every((g) => g.proposal), 'chaque jeu avec inscrits a une proposition de structure')
+  const empty = res.body.games.filter((g) => g.participants === 0)
+  assert.ok(empty.every((g) => g.issues.some((i) => i.severity === 'info')), 'les jeux vides sont signalés en info')
+  // tables de 4 : vérifier l algorithme de répartition
+  const { tableDistribution, bracketShape } = await import('../src/services/formats.js')
+  assert.deepEqual(tableDistribution(10), [4, 3, 3], '10 joueurs → 4+3+3')
+  assert.deepEqual(tableDistribution(7), [4, 3], '7 joueurs → 4+3')
+  assert.deepEqual(tableDistribution(9), [3, 3, 3], '9 joueurs → 3+3+3 (pas de table de 1)')
+  assert.deepEqual(tableDistribution(8), [4, 4], '8 joueurs → 4+4')
+  assert.deepEqual(bracketShape(7), { size: 8, byes: 1 }, '7 en 1v1 → tableau de 8, 1 bye')
+  assert.deepEqual(bracketShape(9), { size: 16, byes: 7 }, '9 en 1v1 → tableau de 16')
+  // accès interdit aux non-admins
+  assert.equal((await call('GET', '/admin/format-report', null, { cookie: '' })).status, 401)
+})
+
 console.log(`\n${passed} tests réussis`)
 await app.close()
 await pool.end()
