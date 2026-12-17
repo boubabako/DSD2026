@@ -46,6 +46,9 @@ CREATE TABLE IF NOT EXISTS participants (
   CONSTRAINT participants_email_normalized CHECK (email = LOWER(BTRIM(email)))
 );
 
+-- migration douce : le mot de passe temporaire (mot de passe oublié) doit être changé à la première connexion
+ALTER TABLE participants ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
+
 CREATE TABLE IF NOT EXISTS registrations (
   id SERIAL PRIMARY KEY,
   participant_id INTEGER NOT NULL UNIQUE REFERENCES participants(id) ON DELETE CASCADE,

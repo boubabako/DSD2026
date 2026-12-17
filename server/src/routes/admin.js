@@ -225,7 +225,7 @@ export async function adminRoutes(app) {
   app.post('/participants/:id/reset-password', async (request) => {
     const password = generatePassword()
     const { rows } = await pool.query(
-      'UPDATE participants SET password_hash = $1, updated_at = NOW() WHERE id = $2 RETURNING email, first_name',
+      'UPDATE participants SET password_hash = $1, must_change_password = TRUE, updated_at = NOW() WHERE id = $2 RETURNING email, first_name',
       [await hashSecret(password), request.params.id]
     )
     if (!rows[0]) throw new HttpError(404, 'Participant introuvable')

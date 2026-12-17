@@ -710,6 +710,28 @@ export async function mailNoTeammateReminder(participant, gameName, db = pool) {
   }, db)
 }
 
+// Mot de passe oublié : le participant a demandé lui-même la réinitialisation depuis l'écran de connexion
+export async function mailForgotPassword(participant, tempPassword, db = pool) {
+  const settings = await getSettings(db)
+  await queueEmail({
+    to: participant.email,
+    type: 'password',
+    priority: 1,
+    subject: `Votre mot de passe temporaire — ${settings.event_title || 'Festivités TORONTO 2026'}`,
+    body: template('Mot de passe temporaire', [
+      `Bonjour ${participant.first_name},`,
+      ``,
+      `Vous avez demandé la réinitialisation de votre mot de passe. Voici votre mot de passe temporaire :`,
+      ``,
+      `    ${tempPassword}`,
+      ``,
+      `Connectez-vous avec ce mot de passe : la plateforme vous demandera alors obligatoirement d'en choisir un nouveau avant d'accéder à votre espace.`,
+      ``,
+      `Si vous n'êtes pas à l'origine de cette demande, rapprochez-vous du commissaire — votre ancien mot de passe ne fonctionne plus.`
+    ], settings)
+  }, db)
+}
+
 // Duo formé automatiquement après la date limite (acceptation automatique ou appariement aléatoire)
 export async function mailDuoAutoFormed(members, gameName, db = pool) {
   const settings = await getSettings(db)

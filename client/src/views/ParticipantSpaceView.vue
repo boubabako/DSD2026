@@ -7,6 +7,38 @@
       <div v-if="loading" class="card animate-pulse py-16 text-center text-forest/50">Chargement de votre espace…</div>
 
       <template v-else-if="data">
+        <!-- Écran bloquant : le mot de passe temporaire doit être changé avant tout accès -->
+        <div v-if="data.mustChangePassword" class="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-forest/95 p-4 backdrop-blur">
+          <form class="card w-full max-w-md animate-pop border-2 border-lime" @submit.prevent="submitForcedPassword">
+            <div class="text-center">
+              <span class="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-flame text-white">
+                <svg class="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+              </span>
+              <h2 class="mt-4 font-display text-2xl font-extrabold">Choisissez votre nouveau mot de passe</h2>
+              <p class="mt-2 text-sm text-forest/60">
+                Vous vous êtes connecté avec un mot de passe temporaire. Pour la sécurité de votre compte,
+                vous devez obligatoirement en choisir un nouveau avant d'accéder à votre espace.
+              </p>
+            </div>
+            <div class="mt-6 space-y-4">
+              <div>
+                <label class="label" for="fp-current">Mot de passe temporaire</label>
+                <PasswordInput id="fp-current" v-model="fp.current" required autocomplete="current-password" />
+              </div>
+              <div>
+                <label class="label" for="fp-next">Nouveau mot de passe <span class="font-normal text-forest/40">(8 caractères minimum)</span></label>
+                <PasswordInput id="fp-next" v-model="fp.next" required autocomplete="new-password" />
+              </div>
+              <div>
+                <label class="label" for="fp-confirm">Confirmez le nouveau mot de passe</label>
+                <PasswordInput id="fp-confirm" v-model="fp.confirm" required autocomplete="new-password" />
+              </div>
+            </div>
+            <p v-if="fp.error" class="mt-4 animate-pop rounded-xl bg-flame-100 px-4 py-3 text-sm font-semibold text-flame-600" role="alert">{{ fp.error }}</p>
+            <button class="btn-flame mt-6 w-full py-4" :disabled="fp.loading">{{ fp.loading ? 'Enregistrement…' : 'Valider mon nouveau mot de passe' }}</button>
+          </form>
+        </div>
+
         <!-- En-tête -->
         <div class="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
           <div class="animate-pop">
@@ -322,8 +354,29 @@ import InvisibilityPanel from '../components/InvisibilityPanel.vue'
 import FootballPanel from '../components/FootballPanel.vue'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
 import StatusBadge from '../components/StatusBadge.vue'
+import PasswordInput from '../components/PasswordInput.vue'
 import { api } from '../api'
 import { participantAuth, site, toast , uiConfirm } from '../store'
+
+// changement de mot de passe obligatoire après connexion avec un mot de passe temporaire
+const fp = ref({ current: '', next: '', confirm: '', loading: false, error: '' })
+
+async function submitForcedPassword() {
+  fp.value.error = ''
+  if (fp.value.next.length < 8) { fp.value.error = 'Le nouveau mot de passe doit contenir au moins 8 caractères.'; return }
+  if (fp.value.next !== fp.value.confirm) { fp.value.error = 'La confirmation ne correspond pas au nouveau mot de passe.'; return }
+  if (fp.value.next === fp.value.current) { fp.value.error = 'Choisissez un mot de passe différent du mot de passe temporaire.'; return }
+  fp.value.loading = true
+  try {
+    await api.put('/registration/password', { current: fp.value.current, next: fp.value.next }, { token: participantAuth.token })
+    data.value.mustChangePassword = false
+    toast('Nouveau mot de passe enregistré — bienvenue dans votre espace !')
+  } catch (err) {
+    fp.value.error = err.message
+  } finally {
+    fp.value.loading = false
+  }
+}
 import { formatDate, formatDateTime } from '../utils'
 
 const deadlineLabel = computed(() => {

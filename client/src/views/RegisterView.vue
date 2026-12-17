@@ -57,7 +57,26 @@
           </div>
           <label class="label" for="password">Votre mot de passe</label>
           <PasswordInput id="password" v-model="password" required autocomplete="current-password" />
-          <p class="mt-3 text-xs text-forest/50">Mot de passe oublié ? Contactez l’administrateur : il vous générera un nouveau mot de passe temporaire que vous pourrez ensuite modifier.</p>
+          <div class="mt-3 text-right">
+            <button type="button" class="text-xs font-bold text-flame hover:underline" @click="forgotOpen = !forgotOpen; forgotDone = ''; forgotError = ''">Mot de passe oublié ?</button>
+          </div>
+          <div v-if="forgotOpen" class="mt-3 animate-pop rounded-2xl border-2 border-lime/50 bg-lime/10 p-4">
+            <template v-if="!forgotDone">
+              <p class="text-xs font-semibold text-forest/70">Recevez un mot de passe temporaire par e-mail, puis choisissez-en un nouveau à la connexion.</p>
+              <div class="mt-2.5 flex flex-col gap-2 sm:flex-row">
+                <input v-model.trim="forgotEmail" type="email" required class="input flex-1 !py-2 text-sm" placeholder="prenom.nom@gs2e.ci" />
+                <button type="button" class="btn-flame btn-sm shrink-0" :disabled="forgotLoading || !forgotEmail" @click="forgotPassword">{{ forgotLoading ? 'Envoi…' : 'Réinitialiser' }}</button>
+              </div>
+              <p v-if="forgotError" class="mt-2 flex items-center gap-1.5 text-xs font-semibold text-flame-600">
+                <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="9" /><path d="M12 8v4M12 16h.01" /></svg>
+                {{ forgotError }}
+              </p>
+            </template>
+            <p v-else class="flex items-start gap-2 text-xs font-semibold text-forest">
+              <svg class="mt-0.5 h-4 w-4 shrink-0 text-lime" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m5 12 5 5L20 7" /></svg>
+              {{ forgotDone }}
+            </p>
+          </div>
           <div class="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
             <button type="button" class="btn-ghost" @click="reset">Changer d’e-mail</button>
             <button class="btn-primary" :disabled="loading">{{ loading ? 'Vérification…' : 'Accéder à mon inscription' }}</button>
@@ -286,6 +305,24 @@ const password = ref('')
 const token = ref('')
 const loading = ref(false)
 const error = ref('')
+const forgotOpen = ref(false)
+const forgotEmail = ref('')
+const forgotLoading = ref(false)
+const forgotDone = ref('')
+const forgotError = ref('')
+
+async function forgotPassword() {
+  forgotLoading.value = true
+  forgotError.value = ''
+  try {
+    const res = await api.post('/registration/forgot-password', { email: forgotEmail.value })
+    forgotDone.value = res.message
+  } catch (err) {
+    forgotError.value = err.message
+  } finally {
+    forgotLoading.value = false
+  }
+}
 const originalGames = ref([])
 const form = reactive({ firstName: '', lastName: '', phone: '', suggestion: '', gameIds: [], password: '', passwordConfirm: '' })
 const pwd = reactive({ current: '', next: '', confirm: '' })
@@ -387,6 +424,7 @@ const checkEmail = () => run(async () => {
   if (!res.exists) { mode.value = 'create'; step.value = 'form'; return }
   mode.value = 'edit'
   step.value = 'login'
+  forgotEmail.value = email.value
 })
 
 async function doAccess() {

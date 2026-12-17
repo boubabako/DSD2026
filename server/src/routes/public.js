@@ -1,10 +1,10 @@
 ﻿import { pool, tx } from '../db.js'
 import {
-  HttpError, audit, cleanText, compareSecret, getSettings, hashSecret,
+  HttpError, audit, cleanText, compareSecret, generatePassword, getSettings, hashSecret,
   isProEmail, isValidEmail, isValidPassword, normalizeEmail, registrationState, signToken, verifyToken
 } from '../utils/helpers.js'
 import { FORMATS, computeStandings, loadGameBoard, saveResult } from '../services/tournament.js'
-import { mailRegistrationSummary, mailTeamInvite, mailTeamFormed, mailDraftTurn, mailDraftComplete, mailFootballRegistered, mailInvisibilityRegistered } from '../services/mailer.js'
+import { mailRegistrationSummary, mailTeamInvite, mailTeamFormed, mailDraftTurn, mailDraftComplete, mailFootballRegistered, mailInvisibilityRegistered, mailForgotPassword } from '../services/mailer.js'
 import { getDraft, draftPick } from '../services/cod.js'
 import { myTeam, formDuoTeam, leaveTeam, teamState } from '../services/teams.js'
 import { footballState, saveFootball, leaveFootball, myFootball, teamLabel, teamRosters } from '../services/football.js'
@@ -232,7 +232,7 @@ export async function publicRoutes(app) {
     const email = normalizeEmail(request.body?.email)
     const password = String(request.body?.password || '')
     const settings = await getSettings()
-    const { rows } = await pool.query('SELECT id, password_hash FROM participants WHERE email = $1', [email])
+    const { rows } = await pool.query('SELECT id, password_hash, must_change_password FROM participants WHERE email = $1', [email])
     const participant = rows[0]
     if (!participant) throw new HttpError(404, 'Aucune inscription trouvée pour cette adresse')
     if (!participant.password_hash || !(await compareSecret(password, participant.password_hash))) {
@@ -241,8 +241,28 @@ export async function publicRoutes(app) {
     return {
       token: signToken({ type: 'participant', pid: participant.id }, '7d'),
       registration: await loadRegistration(participant.id),
-      state: registrationState(settings)
+      state: registrationState(settings),
+      mustChangePassword: participant.must_change_password
     }
+  })
+
+  // mot de passe oublié : réinitialisation en libre-service — e-mail explicite si le compte n'existe pas
+  app.post('/registration/forgot-password', strictLimit, async (request) => {
+    const email = normalizeEmail(request.body?.email)
+    if (!email) throw new HttpError(400, 'Saisissez votre adresse e-mail')
+    const { rows: [p] } = await pool.query('SELECT id, email, first_name FROM participants WHERE email = $1', [email])
+    if (!p) throw new HttpError(404, 'Aucun compte n’est associé à cette adresse e-mail.')
+    // anti-spam : une seule réinitialisation par tranche de 5 minutes
+    const { rows: [recent] } = await pool.query(
+      "SELECT 1 FROM email_logs WHERE recipient = $1 AND type = 'password' AND created_at > NOW() - INTERVAL '5 minutes' LIMIT 1",
+      [email]
+    )
+    if (recent) throw new HttpError(429, 'Un mot de passe temporaire vient déjà d’être envoyé — vérifiez votre boîte de réception (et les spams).')
+    const tempPassword = generatePassword()
+    await pool.query('UPDATE participants SET password_hash = $1, must_change_password = TRUE, updated_at = NOW() WHERE id = $2', [await hashSecret(tempPassword), p.id])
+    await mailForgotPassword(p, tempPassword)
+    await audit(`participant:${email}`, 'participant.password_forgot', 'participant', p.id)
+    return { ok: true, message: 'Un mot de passe temporaire vient d’être envoyé à votre adresse e-mail. Vous devrez en choisir un nouveau à la connexion.' }
   })
 
   app.put('/registration/password', strictLimit, async (request) => {
@@ -253,15 +273,18 @@ export async function publicRoutes(app) {
     const { rows } = await pool.query('SELECT email, password_hash FROM participants WHERE id = $1', [pid])
     if (!rows[0]) throw new HttpError(404, 'Participant introuvable')
     if (!(await compareSecret(current, rows[0].password_hash))) throw new HttpError(400, 'Mot de passe actuel incorrect')
-    await pool.query('UPDATE participants SET password_hash = $1, updated_at = NOW() WHERE id = $2', [await hashSecret(next), pid])
+    // le changement lève l'obligation liée au mot de passe temporaire
+    await pool.query('UPDATE participants SET password_hash = $1, must_change_password = FALSE, updated_at = NOW() WHERE id = $2', [await hashSecret(next), pid])
     await audit(`participant:${rows[0].email}`, 'participant.password_change', 'participant', pid)
     return { ok: true }
   })
 
   app.get('/registration/me', async (request) => {
-    const registration = await loadRegistration(participantFromRequest(request))
+    const pid = participantFromRequest(request)
+    const registration = await loadRegistration(pid)
     if (!registration) throw new HttpError(404, 'Inscription introuvable')
-    return { registration, state: registrationState(await getSettings()) }
+    const { rows: [me] } = await pool.query('SELECT must_change_password FROM participants WHERE id = $1', [pid])
+    return { registration, state: registrationState(await getSettings()), mustChangePassword: me?.must_change_password || false }
   })
 
   // Suppression du compte par le participant — uniquement avant la clôture des inscriptions
@@ -603,6 +626,7 @@ export async function publicRoutes(app) {
     const pid = participantFromRequest(request)
     const registration = await loadRegistration(pid)
     if (!registration) throw new HttpError(404, 'Inscription introuvable')
+    const { rows: [meRow] } = await pool.query('SELECT must_change_password FROM participants WHERE id = $1', [pid])
     const { rows: myGames } = await pool.query(
       `SELECT g.*, rg.forfeited, rg.ejected FROM games g JOIN registration_games rg ON rg.game_id = g.id
        JOIN registrations r ON r.id = rg.registration_id
@@ -714,6 +738,7 @@ export async function publicRoutes(app) {
     return {
       participant: { id: pid, first_name: registration.first_name, last_name: registration.last_name, email: registration.email },
       state: registrationState(await getSettings()),
+      mustChangePassword: meRow?.must_change_password || false,
       stats: { ...totals, games: games.length },
       games
     }

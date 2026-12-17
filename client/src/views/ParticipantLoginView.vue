@@ -23,8 +23,27 @@
         </div>
         <p v-if="error" class="mt-4 animate-pop rounded-xl bg-flame-100 px-4 py-3 text-sm font-semibold text-flame-600" role="alert">{{ error }}</p>
         <button class="btn-primary mt-6 w-full py-4" :disabled="loading">{{ loading ? 'Connexion…' : 'Accéder à mon espace' }}</button>
+        <div class="mt-4 text-center">
+          <button type="button" class="text-xs font-bold text-flame hover:underline" @click="forgotOpen = !forgotOpen; forgotDone = ''; forgotError = ''">Mot de passe oublié ?</button>
+        </div>
+        <div v-if="forgotOpen" class="mt-4 animate-pop rounded-2xl border-2 border-lime/50 bg-lime/10 p-4">
+          <template v-if="!forgotDone">
+            <p class="text-xs font-semibold text-forest/70">Un mot de passe temporaire vous sera envoyé par e-mail. À la connexion, vous devrez obligatoirement en choisir un nouveau.</p>
+            <div class="mt-2.5 flex flex-col gap-2 sm:flex-row">
+              <input v-model.trim="forgotEmail" type="email" class="input flex-1 !py-2 text-sm" placeholder="prenom.nom@gs2e.ci" @keyup.enter="forgotPassword" />
+              <button type="button" class="btn-flame btn-sm shrink-0" :disabled="forgotLoading || !forgotEmail" @click="forgotPassword">{{ forgotLoading ? 'Envoi…' : 'Réinitialiser' }}</button>
+            </div>
+            <p v-if="forgotError" class="mt-2 flex items-center gap-1.5 text-xs font-semibold text-flame-600">
+              <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="9" /><path d="M12 8v4M12 16h.01" /></svg>
+              {{ forgotError }}
+            </p>
+          </template>
+          <p v-else class="flex items-start gap-2 text-xs font-semibold text-forest">
+            <svg class="mt-0.5 h-4 w-4 shrink-0 text-lime" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m5 12 5 5L20 7" /></svg>
+            {{ forgotDone }}
+          </p>
+        </div>
         <div class="mt-5 space-y-2 text-center text-xs text-forest/50">
-          <p>Mot de passe oublié ? Contactez l’administrateur : il vous générera un mot de passe temporaire.</p>
           <p>Pas encore inscrit ? <RouterLink to="/inscription" class="font-bold text-flame hover:underline">Inscrivez-vous aux compétitions</RouterLink></p>
         </div>
       </form>
@@ -50,6 +69,24 @@ const email = ref('')
 const password = ref('')
 const error = ref('')
 const loading = ref(false)
+const forgotOpen = ref(false)
+const forgotEmail = ref('')
+const forgotLoading = ref(false)
+const forgotDone = ref('')
+const forgotError = ref('')
+
+async function forgotPassword() {
+  forgotLoading.value = true
+  forgotError.value = ''
+  try {
+    const res = await api.post('/registration/forgot-password', { email: forgotEmail.value })
+    forgotDone.value = res.message
+  } catch (err) {
+    forgotError.value = err.message
+  } finally {
+    forgotLoading.value = false
+  }
+}
 
 async function login() {
   loading.value = true

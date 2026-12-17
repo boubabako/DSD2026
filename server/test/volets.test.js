@@ -806,6 +806,53 @@ await test('rapport hors format admin : solos babifoot signalés, tables de 4 et
   assert.equal((await call('GET', '/admin/format-report', null, { cookie: '' })).status, 401)
 })
 
+// ---------------------------------------------------------------------------
+// Mot de passe oublié : réinitialisation en libre-service + changement obligatoire
+// ---------------------------------------------------------------------------
+await test('mot de passe oublié : e-mail explicite si inconnu, temporaire envoyé, changement exigé', async () => {
+  // e-mail sans compte → message explicite (choix assumé : application interne)
+  const unknown = await call('POST', '/registration/forgot-password', { email: 'inconnu.total@gs2e.ci' })
+  assert.equal(unknown.status, 404)
+  assert.match(unknown.body.error, /Aucun compte n’est associé/)
+
+  // compte existant → mot de passe temporaire envoyé
+  const person = { firstName: 'Oubli', lastName: 'Mdp', email: 'oublie@gs2e.ci', phone: '0700000001', password: 'ancienmotdepasse1', gameIds: [], invisibility: true }
+  await pool.query("DELETE FROM participants WHERE email = 'oublie@gs2e.ci'")
+  assert.equal((await call('POST', '/registration', person)).status, 201)
+  await pool.query("DELETE FROM email_logs WHERE recipient = 'oublie@gs2e.ci'")
+  const res = await call('POST', '/registration/forgot-password', { email: 'oublie@gs2e.ci' })
+  assert.equal(res.status, 200, JSON.stringify(res.body).slice(0, 150))
+  const { rows: mails } = await pool.query("SELECT subject, body FROM email_logs WHERE recipient = 'oublie@gs2e.ci' AND type = 'password'")
+  assert.equal(mails.length, 1, 'un e-mail de réinitialisation')
+  assert.ok(mails[0].body.includes('mot de passe temporaire'), 'le mail explique le temporaire')
+  assert.ok(/obligatoirement/.test(mails[0].body), 'le mail annonce le changement obligatoire')
+  // le mot de passe temporaire figure dans l e-mail et fonctionne
+  const temp = mails[0].body.match(/^\s{4}(\S+)$/m)?.[1]
+  assert.ok(temp, 'mot de passe temporaire présent dans le corps')
+
+  // anti-spam : seconde demande immédiate refusée
+  const again = await call('POST', '/registration/forgot-password', { email: 'oublie@gs2e.ci' })
+  assert.equal(again.status, 429)
+
+  // l ancien mot de passe ne fonctionne plus ; le temporaire fonctionne et signale l obligation
+  const oldLogin = await call('POST', '/registration/access', { email: 'oublie@gs2e.ci', password: 'ancienmotdepasse1' })
+  assert.equal(oldLogin.status, 401, 'ancien mot de passe invalidé')
+  const login = await call('POST', '/registration/access', { email: 'oublie@gs2e.ci', password: temp })
+  assert.equal(login.status, 200, JSON.stringify(login.body).slice(0, 120))
+  assert.equal(login.body.mustChangePassword, true, 'la connexion signale le changement obligatoire')
+  const dash = await asUser(login.body.token, 'GET', '/registration/dashboard')
+  assert.equal(dash.body.mustChangePassword, true, 'le tableau de bord signale aussi l obligation')
+
+  // changement du mot de passe → obligation levée, nouveau mot de passe actif
+  const ch = await asUser(login.body.token, 'PUT', '/registration/password', { current: temp, next: 'nouveaumotdepasse2' })
+  assert.equal(ch.status, 200)
+  const relogin = await call('POST', '/registration/access', { email: 'oublie@gs2e.ci', password: 'nouveaumotdepasse2' })
+  assert.equal(relogin.status, 200)
+  assert.equal(relogin.body.mustChangePassword, false, 'obligation levée après changement')
+  const tempDead = await call('POST', '/registration/access', { email: 'oublie@gs2e.ci', password: temp })
+  assert.equal(tempDead.status, 401, 'le temporaire ne fonctionne plus après changement')
+})
+
 console.log(`\n${passed} tests réussis`)
 await app.close()
 await pool.end()
