@@ -54,6 +54,7 @@
           <button v-if="game.draw_status === 'validated'" class="btn-ghost" :disabled="busy" @click="setStatus('draft')">Repasser en brouillon</button>
           <button v-if="game.draw_status === 'validated'" class="btn-primary" :disabled="busy" @click="setStatus('published')">Publier officiellement</button>
           <button v-if="game.draw_status === 'published'" class="btn-ghost" :disabled="busy" @click="setStatus('validated')">Dépublier</button>
+          <button v-if="['validated', 'published'].includes(game.draw_status)" class="btn-dark" :disabled="busy" @click="autoSchedule" title="Attribuer automatiquement des dates aux confrontations non programmées (jours ouvrés, créneaux configurés)">Programmer les matchs</button>
           <button v-if="canGenerateKnockout" class="btn-dark" :disabled="busy" @click="knockout">{{ board.bracket.length ? 'Regénérer la phase finale' : 'Générer la phase finale' }}</button>
           <button v-if="game.draw_status !== 'none'" class="btn-danger ml-auto" :disabled="busy" @click="resetDraw">Réinitialiser</button>
         </div>
@@ -239,6 +240,19 @@ async function setStatus(status) {
 }
 
 const move = (participantId, toPoolId) => action('post', 'draw/move', 'Participant déplacé', { participantId, toPoolId })
+
+async function autoSchedule() {
+  busy.value = true
+  try {
+    const res = await api.post(`/admin/games/${gameId.value}/schedule/auto`, {})
+    toast(res.count ? `${res.count} confrontation(s) programmée(s) automatiquement` : 'Toutes les confrontations sont déjà programmées')
+    await loadBoard()
+  } catch (err) {
+    toast(err.message, 'error')
+  } finally {
+    busy.value = false
+  }
+}
 
 async function knockout() {
   let ok = await action('post', 'knockout', 'Phase finale générée')
