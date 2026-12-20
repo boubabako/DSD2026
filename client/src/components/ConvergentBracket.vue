@@ -98,6 +98,7 @@
                 <div v-if="!node.t.players.length" class="px-3 py-3 text-center text-[11px] italic text-forest/35">qualifiés à déterminer</div>
                 <div class="border-t border-forest/10 px-3 py-1 text-center text-[9px] font-semibold italic text-flame-500">les 2 premiers avancent</div>
               </div>
+              <p v-if="node.t.scheduled_at" class="mt-1 text-center text-[10px] font-semibold text-forest/50">{{ formatDateTime(node.t.scheduled_at) }}</p>
             </div>
           </template>
         </div>

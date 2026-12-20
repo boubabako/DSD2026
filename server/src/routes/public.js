@@ -927,15 +927,45 @@ export async function publicRoutes(app) {
        ORDER BY m.scheduled_at NULLS LAST, g.sort_order, ph.sort_order, m.round, m.position`,
       params
     )
+    // tables convergentes (ludo, 8 américain) dans le même programme — hors filtre phase
+    const tParams = [TZ]
+    const tWhere = ["g.draw_status = 'published'", 'g.active', phase ? 'FALSE' : 'TRUE']
+    if (game) { tParams.push(game); tWhere.push(`g.slug = $${tParams.length}`) }
+    if (date) { tParams.push(date); tWhere.push(`(t.scheduled_at AT TIME ZONE $1)::date = $${tParams.length}::date`) }
+    const { rows: tablesRaw } = await pool.query(
+      `SELECT t.id, t.status, t.scheduled_at, t.location, t.round, t.label,
+              TO_CHAR(t.scheduled_at AT TIME ZONE $1, 'YYYY-MM-DD') AS day,
+              g.slug AS game_slug, g.name AS game_name, g.icon AS game_icon
+       FROM game_tables t JOIN games g ON g.id = t.game_id
+       WHERE ${tWhere.join(' AND ')}
+       ORDER BY t.scheduled_at NULLS LAST, g.sort_order, t.round, t.position`,
+      tParams
+    )
+    let tables = []
+    if (tablesRaw.length) {
+      const { rows: tplayers } = await pool.query(
+        `SELECT gtp.table_id, TRIM(p.first_name || ' ' || p.last_name) AS name, gtp.rank
+         FROM game_table_players gtp JOIN participants p ON p.id = gtp.participant_id
+         WHERE gtp.table_id = ANY($1::int[]) ORDER BY gtp.slot`,
+        [tablesRaw.map((t) => t.id)]
+      )
+      tables = tablesRaw.map((t) => ({ ...t, players: tplayers.filter((p) => p.table_id === t.id) }))
+    }
+
     const { rows: phases } = await pool.query(
       "SELECT DISTINCT ph.name, ph.sort_order FROM tournament_phases ph JOIN games g ON g.id = ph.game_id WHERE g.draw_status = 'published' ORDER BY ph.sort_order"
     )
     const { rows: days } = await pool.query(
-      `SELECT DISTINCT TO_CHAR(m.scheduled_at AT TIME ZONE $1, 'YYYY-MM-DD') AS day FROM matches m JOIN games g ON g.id = m.game_id
-       WHERE g.draw_status = 'published' AND m.scheduled_at IS NOT NULL ORDER BY day`,
+      `SELECT DISTINCT jour FROM (
+         SELECT TO_CHAR(m.scheduled_at AT TIME ZONE $1, 'YYYY-MM-DD') AS jour FROM matches m JOIN games g ON g.id = m.game_id
+         WHERE g.draw_status = 'published' AND m.scheduled_at IS NOT NULL
+         UNION
+         SELECT TO_CHAR(t.scheduled_at AT TIME ZONE $1, 'YYYY-MM-DD') AS jour FROM game_tables t JOIN games g ON g.id = t.game_id
+         WHERE g.draw_status = 'published' AND t.scheduled_at IS NOT NULL
+       ) x ORDER BY jour`,
       [TZ]
     )
-    return { matches: rows, filters: { phases: [...new Set(phases.map((p) => p.name))], days: days.map((d) => d.day) } }
+    return { matches: rows, tables, filters: { phases: [...new Set(phases.map((p) => p.name))], days: days.map((d) => d.jour) } }
   })
 
   app.get('/notifications', async () => {

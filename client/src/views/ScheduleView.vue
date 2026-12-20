@@ -25,7 +25,7 @@
     <div v-if="loading" class="mt-10 space-y-3">
       <div v-for="i in 5" :key="i" class="h-24 animate-pulse rounded-2xl bg-mint" />
     </div>
-    <div v-else-if="!matches.length" class="mt-12 rounded-3xl border-2 border-dashed border-forest/15 p-12 text-center">
+    <div v-else-if="!matches.length && !tables.length" class="mt-12 rounded-3xl border-2 border-dashed border-forest/15 p-12 text-center">
       <p class="font-display text-xl font-extrabold">Aucune rencontre à afficher</p>
       <p class="mt-2 text-sm text-forest/50">Le programme sera publié après validation des tirages au sort.</p>
     </div>
@@ -38,7 +38,7 @@
           </span>
           <div>
             <p class="font-display text-lg font-extrabold capitalize">{{ day.key === 'tbd' ? 'Date à définir' : formatDay(day.key) }}</p>
-            <p class="text-xs font-semibold text-forest/50">{{ day.matches.length }} rencontre{{ day.matches.length > 1 ? 's' : '' }}</p>
+            <p class="text-xs font-semibold text-forest/50">{{ day.count }} rencontre{{ day.count > 1 ? 's' : '' }}</p>
           </div>
         </div>
         <TransitionGroup tag="div" name="list" class="relative space-y-3 border-l-2 border-dashed border-lime pl-5 sm:pl-8">
@@ -48,6 +48,29 @@
               <p class="font-display text-xl font-extrabold text-forest/70">{{ m.scheduled_at ? formatTime(m.scheduled_at) : '--:--' }}</p>
               <RouterLink :to="`/competitions/${m.game_slug}`" class="block">
                 <MatchCard :match="m" show-game />
+              </RouterLink>
+            </div>
+          </div>
+          <!-- tables convergentes (ludo, 8 américain) -->
+          <div v-for="t in day.tables" :key="`t${t.id}`" class="relative">
+            <span class="absolute -left-[27px] top-6 h-3 w-3 rounded-full bg-lime ring-4 ring-white sm:-left-[39px]" />
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-[90px_1fr] sm:items-center">
+              <p class="font-display text-xl font-extrabold text-forest/70">{{ t.scheduled_at ? formatTime(t.scheduled_at) : '--:--' }}</p>
+              <RouterLink :to="`/competitions/${t.game_slug}`" class="block">
+                <div class="group rounded-2xl border border-forest/10 bg-white p-4 shadow-soft transition hover:-translate-y-0.5 hover:border-lime hover:shadow-lg">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-forest/50">
+                      <GameIcon :name="t.game_icon" cls="h-4 w-4 text-flame" />{{ t.game_name }} · {{ t.label }}
+                    </span>
+                    <span :class="['chip text-[10px]', t.status === 'finished' ? 'bg-forest text-lime' : 'bg-mint text-forest/60']">{{ t.status === 'finished' ? 'Terminée' : 'Table de ' + Math.max(t.players.length, 4) }}</span>
+                  </div>
+                  <div class="mt-2 flex flex-wrap gap-1.5">
+                    <span v-for="p in t.players" :key="p.name" :class="['rounded-full px-2.5 py-1 text-xs font-semibold', p.rank === 1 || p.rank === 2 ? 'bg-lime/30 text-forest ring-1 ring-lime' : 'bg-mint text-forest/70']">
+                      <span v-if="p.rank" class="mr-1 font-extrabold text-flame">{{ p.rank }}.</span>{{ p.name }}
+                    </span>
+                    <span v-if="!t.players.length" class="text-xs italic text-forest/40">qualifiés à déterminer</span>
+                  </div>
+                </div>
               </RouterLink>
             </div>
           </div>
@@ -99,6 +122,7 @@ const route = useRoute()
 const router = useRouter()
 const filters = reactive({ game: route.query.game || '', date: route.query.date || '', phase: route.query.phase || '' })
 const matches = ref([])
+const tables = ref([])
 const options = ref({ days: [], phases: [] })
 const loading = ref(true)
 const treeOpen = ref(new Set())
@@ -112,12 +136,13 @@ const games = computed(() => (site.data?.games || []).filter((g) => g.published)
 
 const grouped = computed(() => {
   const map = new Map()
-  for (const m of matches.value) {
-    const key = m.day || 'tbd'
-    if (!map.has(key)) map.set(key, [])
-    map.get(key).push(m)
+  const ensure = (key) => {
+    if (!map.has(key)) map.set(key, { matches: [], tables: [] })
+    return map.get(key)
   }
-  return [...map].map(([key, list]) => ({ key, matches: list }))
+  for (const m of matches.value) ensure(m.day || 'tbd').matches.push(m)
+  for (const t of tables.value) ensure(t.day || 'tbd').tables.push(t)
+  return [...map].map(([key, g]) => ({ key, matches: g.matches, tables: g.tables, count: g.matches.length + g.tables.length }))
 })
 
 async function load() {
@@ -126,6 +151,7 @@ async function load() {
   try {
     const res = await api.get(`/schedule${qs ? `?${qs}` : ''}`)
     matches.value = res.matches
+    tables.value = res.tables || []
     options.value = res.filters
   } finally {
     loading.value = false

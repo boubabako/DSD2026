@@ -36,22 +36,23 @@
 
         <!-- matchs -->
         <div v-if="g.matches.length" class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          <button v-for="m in g.matches" :key="m.id" class="text-left" @click="editing = m">
-            <div :class="['rounded-2xl border-2 bg-white p-3 transition hover:-translate-y-0.5 hover:shadow-lg', m.status === 'finished' ? 'border-forest/15 opacity-75' : 'border-lime/50']">
+          <button v-for="m in g.matches" :key="m.id" class="text-left" @click="openMatch(g, m)">
+            <div :class="['rounded-2xl border-2 bg-white p-3 transition hover:-translate-y-0.5 hover:shadow-lg', m.status === 'finished' ? 'border-forest/15 opacity-75' : playable(m) ? 'border-lime/50' : 'border-forest/10 opacity-60']">
               <div class="mb-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-wide text-forest/40">
                 <span>{{ m.label || `Tour ${m.round}` }}</span>
                 <span>{{ timeOf(m.scheduled_at) }}</span>
               </div>
               <div :class="['flex items-center justify-between gap-2 py-1 text-sm', won(m, m.participant1_id) ? 'font-extrabold text-forest' : 'font-semibold text-forest/80']">
-                <span class="min-w-0 flex-1 truncate">{{ m.participant1_name || 'À déterminer' }}</span>
+                <span class="min-w-0 flex-1 truncate">{{ m.participant1_name || '— en attente —' }}</span>
                 <span v-if="m.score1 != null" class="rounded-lg bg-forest px-1.5 text-xs font-extrabold text-lime">{{ m.score1 }}</span>
               </div>
               <div :class="['flex items-center justify-between gap-2 py-1 text-sm', won(m, m.participant2_id) ? 'font-extrabold text-forest' : 'font-semibold text-forest/80']">
-                <span class="min-w-0 flex-1 truncate">{{ m.participant2_name || 'À déterminer' }}</span>
+                <span class="min-w-0 flex-1 truncate">{{ m.participant2_name || '— en attente —' }}</span>
                 <span v-if="m.score2 != null" class="rounded-lg bg-forest px-1.5 text-xs font-extrabold text-lime">{{ m.score2 }}</span>
               </div>
               <p v-if="m.status === 'finished'" class="mt-1 text-center text-[10px] font-bold text-forest/40">TERMINÉ — cliquer pour corriger</p>
-              <p v-else class="mt-1 text-center text-[10px] font-bold text-flame">Saisir le résultat →</p>
+              <p v-else-if="playable(m)" class="mt-1 text-center text-[10px] font-bold text-flame">Saisir le résultat →</p>
+              <p v-else class="mt-1 text-center text-[10px] font-semibold italic text-forest/35">en attente des qualifiés des tours précédents</p>
             </div>
           </button>
         </div>
@@ -78,7 +79,7 @@
       </div>
     </div>
 
-    <MatchEditor :match="editing" :participants="[]" :phases="[]" :pools="[]" @close="editing = null" @saved="editing = null; load()" />
+    <MatchEditor :match="editing" :participants="editingParticipants" :phases="[]" :pools="[]" @close="editing = null" @saved="editing = null; load()" />
     <TableRankEditor :table="editingTable" @close="editingTable = null" @saved="editingTable = null; load()" />
   </div>
 </template>
@@ -95,6 +96,13 @@ const board = ref(null)
 const date = ref(new Date().toISOString().slice(0, 10))
 const editing = ref(null)
 const editingTable = ref(null)
+const editingParticipants = ref([])
+
+const playable = (m) => m.participant1_id && m.participant2_id
+function openMatch(g, m) {
+  editingParticipants.value = g.participants || []
+  editing.value = m
+}
 
 const won = (m, id) => m.status === 'finished' && id && m.winner_id === id
 const pendingCount = (g) => g.matches.filter((m) => m.status !== 'finished' && !m.is_bye).length + g.tables.filter((t) => t.status !== 'finished').length

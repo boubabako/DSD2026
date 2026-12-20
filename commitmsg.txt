@@ -1,4 +1,12 @@
-Admin : bouton Programmer les matchs (auto-scheduling a la demande)
+Correctifs saisie et programme
+
+- Matchs du jour : l editeur de rencontre reçoit les vrais participants du jeu
+  (les listes adversaires ne s affichaient plus) + distinction claire des matchs
+  en attente des qualifies des tours precedents
+- Programme public : les tables ludo/8 americain apparaissent desormais dans le
+  calendrier general avec leurs joueurs, dates et horaires
+- Arbres convergents : date/heure affichee sous chaque table
+- Filtres de dates du programme enrichis des jours de tables
 
 Generated with [Devin](https://devin.ai)
 

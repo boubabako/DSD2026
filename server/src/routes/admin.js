@@ -774,10 +774,31 @@ export async function adminRoutes(app) {
       if (!byGame[t.game_slug]) byGame[t.game_slug] = { slug: t.game_slug, name: t.game_name, format: 'tables', matches: [], tables: [] }
       byGame[t.game_slug].tables.push(t)
     }
+    // participants inscrits par jeu — nécessaires à l'éditeur de rencontre
+    const gameIds = [...new Set([...matches.map((m) => m.game_id), ...tablesFull.map((t) => t.game_id)])]
+    const participantsByGame = {}
+    if (gameIds.length) {
+      const { rows: regs } = await pool.query(
+        `SELECT rg.game_id, p.id, p.first_name, p.last_name FROM registration_games rg
+         JOIN registrations r ON r.id = rg.registration_id JOIN participants p ON p.id = r.participant_id
+         WHERE rg.game_id = ANY($1::int[]) ORDER BY p.last_name, p.first_name`,
+        [gameIds]
+      )
+      for (const r of regs) {
+        if (!participantsByGame[r.game_id]) participantsByGame[r.game_id] = []
+        participantsByGame[r.game_id].push({ id: r.id, first_name: r.first_name, last_name: r.last_name })
+      }
+    }
+    const gamesOut = Object.values(byGame)
+    // attache les participants au bon jeu via les ids présents dans les matchs/tables
+    const gameIdBySlug = {}
+    for (const m of matches) gameIdBySlug[m.game_slug] = m.game_id
+    for (const t of tablesFull) gameIdBySlug[t.game_slug] = t.game_id
+    for (const g of gamesOut) g.participants = participantsByGame[gameIdBySlug[g.slug]] || []
     return {
       date,
       days: days.map((d) => ({ date: d.jour.toISOString().slice(0, 10), total: d.total })),
-      games: Object.values(byGame)
+      games: gamesOut
     }
   })
 
