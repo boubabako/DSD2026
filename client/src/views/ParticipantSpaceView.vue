@@ -168,6 +168,24 @@
                   </div>
                 </div>
 
+                <!-- Arbre de la compétition — lecture seule, informatif -->
+                <div class="mb-5 overflow-hidden rounded-2xl border-2 border-forest/10">
+                  <button type="button" class="flex w-full items-center justify-between bg-forest/5 px-4 py-3 text-sm font-extrabold text-forest transition hover:bg-forest/10" @click="toggleTree(g.id)">
+                    <span class="flex items-center gap-2">
+                      <svg class="h-4 w-4 text-flame" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h6v4H3zM3 15h6v4H3zM15 10h6v4h-6zM9 7h3v10H9M12 12h3"/></svg>
+                      Arbre de la compétition
+                    </span>
+                    <span class="text-xs font-bold text-forest/50">{{ treeOpen.has(g.id) ? 'Masquer ▲' : 'Afficher ▼' }}</span>
+                  </button>
+                  <div v-if="treeOpen.has(g.id)" class="border-t border-forest/10 bg-white p-3 animate-pop">
+                    <p class="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-forest/40">
+                      <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                      Lecture seule — seuls les organisateurs saisissent les résultats
+                    </p>
+                    <GameTree :slug="g.slug" />
+                  </div>
+                </div>
+
                 <!-- Podium si terminé -->
                 <div v-if="g.podium" class="mb-5 flex flex-wrap items-center gap-3 rounded-2xl bg-lime/40 p-4 text-sm">
                   <GameIcon name="trophy" cls="h-6 w-6 text-flame" />
@@ -352,6 +370,7 @@ import TeamManager from '../components/TeamManager.vue'
 import CodDraft from '../components/CodDraft.vue'
 import InvisibilityPanel from '../components/InvisibilityPanel.vue'
 import FootballPanel from '../components/FootballPanel.vue'
+import GameTree from '../components/GameTree.vue'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import PasswordInput from '../components/PasswordInput.vue'
@@ -393,6 +412,13 @@ const data = ref(null)
 const program = ref([])
 const loading = ref(true)
 const myId = ref(null)
+const treeOpen = ref(new Set())
+function toggleTree(id) {
+  const next = new Set(treeOpen.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  treeOpen.value = next
+}
 
 const SITUATIONS = {
   unpublished: { label: 'Tirage en préparation', cls: 'bg-mint text-forest/60' },

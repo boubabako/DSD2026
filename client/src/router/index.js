@@ -24,6 +24,7 @@ const routes = [
       { path: 'jeux', name: 'admin-games', component: () => import('../views/admin/AdminGames.vue') },
       { path: 'tirages/:id?', name: 'admin-draws', component: () => import('../views/admin/AdminDraws.vue') },
       { path: 'rencontres', name: 'admin-matches', component: () => import('../views/admin/AdminMatches.vue') },
+      { path: 'aujourdhui', name: 'admin-today', component: () => import('../views/admin/AdminToday.vue') },
         { path: 'invisibilite', name: 'admin-invisibility', component: () => import('../views/admin/AdminInvisibility.vue') },
         { path: 'football', name: 'admin-football', component: () => import('../views/admin/AdminFootball.vue') },
       { path: 'suggestions', name: 'admin-suggestions', component: () => import('../views/admin/AdminSuggestions.vue') },

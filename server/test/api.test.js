@@ -238,8 +238,10 @@ await test('calendrier : programmation, filtres public par jeu/date/phase', asyn
   const res = await asAdmin('PUT', `/matches/${matches[0].id}`, { ...matches[0], scheduled_at: '2026-12-28T10:00:00Z', location: 'Salle A' })
   assert.equal(res.status, 200)
   const sched = await call('GET', `/schedule?game=pes&date=2026-12-28&phase=${encodeURIComponent('Phase de poules')}`)
-  assert.equal(sched.body.matches.length, 1)
-  assert.equal(sched.body.matches[0].location, 'Salle A')
+  // avec la programmation automatique d'autres matchs peuvent tomber ce jour-là — on vérifie le nôtre
+  const mine = sched.body.matches.find((m) => m.id === matches[0].id)
+  assert.ok(mine, 'le match programmé manuellement apparaît dans le filtre')
+  assert.equal(mine.location, 'Salle A')
   assert.ok(sched.body.filters.days.includes('2026-12-28'))
 })
 
@@ -458,7 +460,7 @@ await test('suppression d’un participant', async () => {
 // ---------- Format deux branches ----------
 
 const branchPlayers = []
-await test('branches : 9 inscrits → 8 retenus, dernier inscrit éjecté, graine vérifiable', async () => {
+await test('branches symétriques : 9 inscrits → 9 retenus, zéro éjection, byes auto-qualifiés, graine vérifiable', async () => {
   for (let i = 1; i <= 9; i++) {
     const p = { firstName: `Branche${i}`, lastName: 'Test', email: `branche${i}@gs2e.ci`, phone: `07000010${i}0`, password: PASSWORD, gameIds: [games.dames.id] }
     const res = await call('POST', '/registration', p)
@@ -467,13 +469,13 @@ await test('branches : 9 inscrits → 8 retenus, dernier inscrit éjecté, grain
   }
   const res = await asAdmin('POST', `/games/${games.dames.id}/draw`)
   assert.equal(res.status, 200, JSON.stringify(res.body))
-  assert.equal(res.body.participants, 8, '8 retenus sur 9')
-  assert.equal(res.body.ejected.length, 1, 'un éjecté')
+  assert.equal(res.body.participants, 9, '9 retenus sur 9 — personne n est éjecté avec le format symétrique')
+  assert.equal(res.body.ejected.length, 0, 'zéro éjection')
   assert.ok(res.body.seed, 'graine enregistrée')
   // preuve publique de tirage
   const proof = (await asAdmin('GET', `/games/${games.dames.id}/draw/proof`)).body
   assert.equal(proof.valid, true, 'rejeu de la graine valide')
-  assert.equal(proof.ejected.length, 1)
+  assert.equal(proof.ejected.length, 0)
   // publication + structure du tableau
   await asAdmin('POST', `/games/${games.dames.id}/draw/status`, { status: 'validated' })
   await asAdmin('POST', `/games/${games.dames.id}/draw/status`, { status: 'published' })
@@ -481,13 +483,23 @@ await test('branches : 9 inscrits → 8 retenus, dernier inscrit éjecté, grain
   const matches = pub.matches
   assert.ok(matches.some((m) => m.branch === 'final'), 'finale présente')
   assert.ok(matches.some((m) => m.branch === 'third'), 'petite finale présente')
-  assert.ok(matches.filter((m) => m.branch === 'A').length >= 3, 'branche A peuplée')
-  assert.ok(matches.filter((m) => m.branch === 'B').length >= 3, 'branche B peuplée')
-  assert.ok(matches.some((m) => m.label.startsWith('Poule A1.')), 'labels de poules')
+  // branches symétriques : 8 slots chacune → 4+2+1 = 7 matchs par branche, même profondeur
+  const roundsA = [...new Set(matches.filter((m) => m.branch === 'A').map((m) => m.round))]
+  const roundsB = [...new Set(matches.filter((m) => m.branch === 'B').map((m) => m.round))]
+  assert.deepEqual(roundsA, roundsB, 'les deux branches ont exactement la même profondeur — équité des finalistes')
+  assert.equal(matches.filter((m) => m.branch === 'A').length, matches.filter((m) => m.branch === 'B').length, 'branches strictement symétriques')
+  // les byes sont auto-qualifiés : terminés, vainqueur propagé
+  const byes = matches.filter((m) => m.is_bye)
+  assert.ok(byes.length > 0, '9 joueurs en 16 slots → des byes existent')
+  for (const b of byes) {
+    assert.equal(b.status, 'finished', 'le bye est terminé automatiquement')
+    assert.ok(b.winner_id, 'le joueur seul du bye est déclaré vainqueur')
+  }
+  assert.ok(!matches.some((m) => m.is_bye && !m.winner_id), 'aucun bye pendant')
   assert.ok(pub.game.draw_seed, 'graine visible publiquement')
-  // le dernier inscrit voit son éjection
+  // le dernier inscrit N EST PAS éjecté — il joue comme tout le monde
   const dash = await call('GET', '/registration/dashboard', undefined, { authorization: `Bearer ${branchPlayers[8].token}` })
-  assert.equal(dash.body.games.find((g) => g.slug === 'dames').situation, 'ejected', 'le 9e inscrit est éjecté')
+  assert.notEqual(dash.body.games.find((g) => g.slug === 'dames').situation, 'ejected', 'le 9e inscrit n est plus éjecté')
 })
 
 await test('branches : propagation vainqueur ET vaincu, podium complet avec 3e place', async () => {
@@ -626,6 +638,63 @@ await test('call of duty : dispatching, draft à tour de rôle, équipes formée
   const draw = await asAdmin('POST', `/games/${gameId}/draw`)
   assert.equal(draw.status, 200, JSON.stringify(draw.body))
   assert.equal(draw.body.participants, 4, '4 équipes en compétition')
+})
+
+// ---------- Format tables convergentes (8 AMÉRICAIN) ----------
+await test('tables convergentes : tirage, propagation top-2, finale et petite finale, podium', async () => {
+  // 12 joueurs → 6/6 par branche → tour 1 : 2 tables de 3 par branche
+  for (let i = 1; i <= 12; i++) {
+    const p = { firstName: `Table${i}`, lastName: 'Test', email: `table${i}@gs2e.ci`, phone: `07000030${i}0`, password: PASSWORD, gameIds: [games.cartes.id] }
+    const res = await call('POST', '/registration', p)
+    assert.equal(res.status, 201)
+  }
+  const res = await asAdmin('POST', `/games/${games.cartes.id}/draw`)
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  assert.equal(res.body.ejected.length, 0, 'aucune éjection en format tables')
+  const board = (await asAdmin('GET', `/games/${games.cartes.id}/board`)).body
+  assert.ok(board.tables, 'structure tables présente')
+  assert.equal(board.tables.branches.A.length, board.tables.branches.B.length, 'branches de même profondeur')
+  const round1A = board.tables.branches.A[0]
+  assert.equal(round1A.length, 2, '2 tables au premier tour de la branche A')
+  assert.ok(round1A.every((t) => t.players.length === 3), 'tables de 3 pour 6 joueurs')
+  assert.ok(board.tables.final, 'table finale présente')
+  assert.ok(board.tables.third, 'petite finale présente')
+
+  // classement complet des 4 tables du premier tour (deux branches)
+  const allRound1 = [...board.tables.branches.A[0], ...board.tables.branches.B[0]]
+  for (const t of allRound1) {
+    const rankings = t.players.map((p, i) => ({ participantId: p.id, rank: i + 1 }))
+    const rr = await asAdmin('PUT', `/tables/${t.id}/result`, { rankings })
+    assert.equal(rr.status, 200, JSON.stringify(rr.body))
+  }
+  // propagation : les finales de branche ont chacune 4 joueurs (2 par table × 2 tables)
+  const board2 = (await asAdmin('GET', `/games/${games.cartes.id}/board`)).body
+  const finalRoundA = board2.tables.branches.A[board2.tables.branches.A.length - 1]
+  const finalRoundB = board2.tables.branches.B[board2.tables.branches.B.length - 1]
+  assert.equal(finalRoundA[0].players.length, 4, 'finale de branche A alimentée par les 2+2 qualifiés')
+  assert.equal(finalRoundB[0].players.length, 4, 'finale de branche B alimentée')
+  // aucun joueur propagé deux fois
+  const allFinalPlayers = [...finalRoundA[0].players, ...finalRoundB[0].players].map((p) => p.id)
+  assert.equal(new Set(allFinalPlayers).size, allFinalPlayers.length, 'pas de doublon dans les propagations')
+
+  // finales de branche → finale centrale (2+2) et petite finale (3es/4es)
+  for (const t of [finalRoundA[0], finalRoundB[0]]) {
+    const rankings = t.players.map((p, i) => ({ participantId: p.id, rank: i + 1 }))
+    await asAdmin('PUT', `/tables/${t.id}/result`, { rankings })
+  }
+  const board3 = (await asAdmin('GET', `/games/${games.cartes.id}/board`)).body
+  assert.equal(board3.tables.final.players.length, 4, 'finale centrale : 2 de A + 2 de B')
+  assert.equal(board3.tables.third.players.length, 4, 'petite finale : les 3es/4es des deux branches')
+  // finale et petite finale classées → podium complet
+  await asAdmin('PUT', `/tables/${board3.tables.final.id}/result`, { rankings: board3.tables.final.players.map((p, i) => ({ participantId: p.id, rank: i + 1 })) })
+  await asAdmin('PUT', `/tables/${board3.tables.third.id}/result`, { rankings: board3.tables.third.players.map((p, i) => ({ participantId: p.id, rank: i + 1 })) })
+  await asAdmin('POST', `/games/${games.cartes.id}/draw/status`, { status: 'validated' })
+  await asAdmin('POST', `/games/${games.cartes.id}/draw/status`, { status: 'published' })
+  const pub = (await call('GET', '/competitions/cartes')).body
+  assert.ok(pub.podium?.first, 'champion de table désigné')
+  assert.ok(pub.podium?.second, 'vice-champion désigné')
+  assert.ok(pub.podium?.third, '3e place via la petite finale')
+  assert.ok(pub.tables, 'structure tables visible publiquement')
 })
 
 await app.close()

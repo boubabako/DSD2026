@@ -113,9 +113,16 @@
         </div>
       </div>
 
-      <div v-if="board.bracket.length" class="card">
-        <h3 class="mb-5 font-display text-xl font-extrabold">Tableau à élimination directe <span class="text-sm font-semibold text-forest/50">(cliquez sur une rencontre pour la modifier)</span></h3>
-        <BracketView :phases="board.bracket" clickable @select="editing = $event" />
+      <!-- format tables convergentes (ludo, 8 américain) : cliquez une table pour saisir le classement -->
+      <div v-if="board.tables" class="card">
+        <h3 class="mb-5 font-display text-xl font-extrabold">Tables convergentes <span class="text-sm font-semibold text-forest/50">(cliquez sur une table pour saisir le classement — les 2 premiers avancent)</span></h3>
+        <ConvergentBracket :tables="board.tables" clickable @select-table="editingTable = $event" />
+      </div>
+
+      <div v-else-if="board.bracket.length" class="card">
+        <h3 class="mb-5 font-display text-xl font-extrabold">Tableau convergent <span class="text-sm font-semibold text-forest/50">(cliquez sur une rencontre pour la modifier)</span></h3>
+        <ConvergentBracket v-if="game.format === 'branches'" :matches="board.matches" clickable @select="editing = $event" />
+        <BracketView v-else :phases="board.bracket" clickable @select="editing = $event" />
       </div>
 
       <div v-if="otherMatches.length" class="card">
@@ -140,6 +147,7 @@
     </Transition>
 
     <MatchEditor :match="editing" :participants="board?.participants || []" :phases="board?.phases || []" :pools="board?.pools || []" @close="editing = null" @saved="afterSave" />
+    <TableRankEditor :table="editingTable" @close="editingTable = null" @saved="editingTable = null; loadBoard()" />
   </div>
 </template>
 
@@ -150,6 +158,8 @@ import GameIcon from '../../components/GameIcon.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
 import PoolTable from '../../components/PoolTable.vue'
 import BracketView from '../../components/BracketView.vue'
+import ConvergentBracket from '../../components/ConvergentBracket.vue'
+import TableRankEditor from '../../components/TableRankEditor.vue'
 import MatchCard from '../../components/MatchCard.vue'
 import MatchEditor from '../../components/MatchEditor.vue'
 import CodAdmin from '../../components/CodAdmin.vue'
@@ -165,6 +175,7 @@ const proof = ref(null)
 const busy = ref(false)
 const poolCount = ref(2)
 const editing = ref(null)
+const editingTable = ref(null)
 const shuffling = ref(false)
 const shuffleName = ref('')
 

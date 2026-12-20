@@ -41,28 +41,34 @@ export function seededShuffle(list, seed) {
   return arr
 }
 
-// Répartition en deux branches de puissances de 2 (2, 4, 8, 16…) — retient le maximum de monde.
+// Répartition symétrique : deux branches de MÊME taille (puissance de 2), complétées par des byes.
+// Personne n'est jamais éjecté : les byes qualifient directement au tour suivant et sont répartis
+// le plus équitablement possible entre les deux branches. Les deux finalistes parcourent le même
+// nombre de tours — c'est la règle d'équité du format.
 // n=2 ou 3 : finale directe. null si n < 2.
 export function branchSizes(n) {
   if (n < 2) return null
-  if (n <= 3) return { retained: 2, sizeA: 0, sizeB: 0, finalOnly: true }
-  const powers = []
-  for (let p = 2; p <= 1024; p *= 2) powers.push(p)
-  let best = null
-  for (const a of powers) {
-    for (const b of powers) {
-      const total = a + b
-      if (total > n) continue
-      if (
-        !best ||
-        total > best.retained ||
-        (total === best.retained && Math.abs(a - b) < Math.abs(best.sizeA - best.sizeB))
-      ) {
-        best = { retained: total, sizeA: Math.min(a, b), sizeB: Math.max(a, b), finalOnly: false }
-      }
-    }
+  if (n <= 3) return { retained: 2, sizeA: 0, sizeB: 0, finalOnly: true, byesA: 0, byesB: 0 }
+  const pow2ceil = (x) => { let p = 2; while (p < x) p *= 2; return p }
+  const size = pow2ceil(Math.ceil(n / 2))
+  const playersA = Math.ceil(n / 2)
+  const playersB = Math.floor(n / 2)
+  return {
+    retained: n, sizeA: size, sizeB: size, finalOnly: false,
+    playersA, playersB, byesA: size - playersA, byesB: size - playersB
   }
-  return best
+}
+
+// intercale les byes uniformément dans les slots d'une branche — jamais deux byes dans le même match
+export function slotsWithByes(players, size) {
+  if (players.length === size) return [...players]
+  const byeCount = size - players.length
+  const positions = new Set()
+  for (let b = 0; b < byeCount; b++) positions.add(Math.floor(((b + 0.5) * size) / byeCount))
+  const result = []
+  let pi = 0
+  for (let i = 0; i < size; i++) result.push(positions.has(i) ? null : players[pi++])
+  return result
 }
 
 // Construit le tableau complet : 2 branches + finale + petite finale.
@@ -98,7 +104,7 @@ export async function buildBranchesDraw(db, game, orderedIds, seed) {
     [game.id, phaseF]
   )
 
-  const buildBranch = async (phaseId, branch, size, ids) => {
+  const buildBranch = async (phaseId, branch, size, slots) => {
     const depth = Math.log2(size)
     const rounds = []
     for (let r = 0; r < depth; r++) {
@@ -106,7 +112,7 @@ export async function buildBranchesDraw(db, game, orderedIds, seed) {
       const gen = r + 1
       const matchIds = []
       for (let p = 0; p < count; p++) {
-        const label = count === 1 ? `Poule ${branch}${gen}` : `Poule ${branch}${gen}.${p + 1}`
+        const label = count === 1 ? `Branche ${branch} — finale de branche` : `Branche ${branch} — tour ${gen}`
         const { rows } = await db.query(
           'INSERT INTO matches(game_id, phase_id, round, position, branch, label) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
           [game.id, phaseId, gen, p, branch, label]
@@ -120,20 +126,44 @@ export async function buildBranchesDraw(db, game, orderedIds, seed) {
         await db.query('UPDATE matches SET next_match_id = $1, next_slot = $2 WHERE id = $3', [rounds[r + 1][Math.floor(p / 2)], (p % 2) + 1, id])
       }
     }
+    // premier tour : slots avec byes intercalés — un slot vide = qualification directe (bye)
+    const byeMatches = []
     for (const [p, matchId] of rounds[0].entries()) {
-      await db.query('UPDATE matches SET participant1_id = $1, participant2_id = $2 WHERE id = $3', [ids[p * 2], ids[p * 2 + 1], matchId])
+      const a = slots[p * 2] ?? null
+      const b = slots[p * 2 + 1] ?? null
+      const isBye = (a == null) !== (b == null)
+      await db.query('UPDATE matches SET participant1_id = $1, participant2_id = $2, is_bye = $3 WHERE id = $4', [a, b, isBye, matchId])
+      if (isBye) byeMatches.push({ id: matchId, winner: a ?? b })
     }
-    return rounds[depth - 1][0] // finale de branche
+    return { branchFinal: rounds[depth - 1][0], byeMatches }
   }
 
-  const finalA = await buildBranch(phaseA, 'A', sizes.sizeA, shuffled.slice(0, sizes.sizeA))
-  const finalB = await buildBranch(phaseB, 'B', sizes.sizeB, shuffled.slice(sizes.sizeA))
+  // slots symétriques : même profondeur des deux côtés, byes intercalés uniformément
+  const slotsA = slotsWithByes(shuffled.slice(0, sizes.playersA), sizes.sizeA)
+  const slotsB = slotsWithByes(shuffled.slice(sizes.playersA), sizes.sizeB)
+  const resA = await buildBranch(phaseA, 'A', sizes.sizeA, slotsA)
+  const resB = await buildBranch(phaseB, 'B', sizes.sizeB, slotsB)
+  const finalA = resA.branchFinal
+  const finalB = resB.branchFinal
 
   // vainqueur → finale, vaincu → petite finale
   await db.query('UPDATE matches SET next_match_id = $1, next_slot = 1, loser_next_match_id = $2, loser_next_slot = 1 WHERE id = $3', [finale.id, third.id, finalA])
   await db.query('UPDATE matches SET next_match_id = $1, next_slot = 2, loser_next_match_id = $2, loser_next_slot = 2 WHERE id = $3', [finale.id, third.id, finalB])
 
-  return { retained: retainedIds, ejected: ejectedIds }
+  // auto-avancement des byes : le joueur seul est déclaré vainqueur et propagé au tour suivant
+  for (const bye of [...resA.byeMatches, ...resB.byeMatches]) {
+    await db.query(
+      'INSERT INTO match_results(match_id, score1, score2, winner_id) VALUES ($1, NULL, NULL, $2) ON CONFLICT (match_id) DO NOTHING',
+      [bye.id, bye.winner]
+    )
+    await db.query("UPDATE matches SET status = 'finished', updated_at = NOW() WHERE id = $1", [bye.id])
+    const { rows: [wired] } = await db.query('SELECT next_match_id, next_slot FROM matches WHERE id = $1', [bye.id])
+    if (wired?.next_match_id) {
+      await db.query(`UPDATE matches SET participant${wired.next_slot}_id = $1, updated_at = NOW() WHERE id = $2`, [bye.winner, wired.next_match_id])
+    }
+  }
+
+  return { retained: retainedIds, ejected: [] }
 }
 
 // Entités du tirage selon le mode de jeu : solo = participants, duo/teams = capitaines d'équipes complètes
@@ -211,6 +241,7 @@ async function registeredParticipantIds(db, gameId) {
 
 export async function clearDraw(db, gameId) {
   await db.query('DELETE FROM matches WHERE game_id = $1', [gameId])
+  await db.query('DELETE FROM game_tables WHERE game_id = $1', [gameId])
   await db.query('DELETE FROM pools WHERE game_id = $1', [gameId])
   await db.query('DELETE FROM tournament_phases WHERE game_id = $1', [gameId])
 }
@@ -304,6 +335,23 @@ async function propagateWinner(db, matchId, winnerId) {
 }
 
 export async function runDraw(db, game, poolCount = game.pool_count) {
+  if (game.format === 'tables') {
+    const entities = await drawEntities(db, game)
+    if (entities.length < 4) {
+      throw new HttpError(400, 'Au moins 4 joueurs inscrits sont nécessaires pour le format tables')
+    }
+    const seed = crypto.randomBytes(8).toString('hex')
+    const orderedIds = entities.map((e) => e.id)
+    await clearDraw(db, game.id)
+    const { buildTablesDraw } = await import('./gametables.js')
+    await buildTablesDraw(db, game, orderedIds, seed)
+    await db.query(
+      'INSERT INTO draw_records(game_id, seed, participants, ejected) VALUES ($1, $2, $3, $4)',
+      [game.id, seed, JSON.stringify(orderedIds), JSON.stringify([])]
+    )
+    await db.query("UPDATE games SET draw_status = 'draft', draw_seed = $2, published_at = NULL, updated_at = NOW() WHERE id = $1", [game.id, seed])
+    return { count: orderedIds.length, ejected: [], seed }
+  }
   if (game.format === 'branches') {
     const entities = await drawEntities(db, game)
     if (entities.length < 2) {
@@ -568,7 +616,19 @@ export async function loadGameBoard(db, game) {
   } else if (game.format === 'league' && pools[0] && matches.length && matches.every((m) => ['finished', 'cancelled'].includes(m.status))) {
     podium = { first: pools[0].standings[0]?.name, second: pools[0].standings[1]?.name }
   }
-  return { phases, pools, matches, bracket, podium }
+  // format tables convergentes : structure + podium dédiés
+  let tables = null
+  if (game.format === 'tables') {
+    const { tablesBoard } = await import('./gametables.js')
+    tables = await tablesBoard(db, game.id)
+    if (tables?.podium?.first) {
+      podium = {
+        first: tables.podium.first?.name, second: tables.podium.second?.name,
+        third: tables.podium.third?.name || undefined
+      }
+    }
+  }
+  return { phases, pools, matches, bracket, podium, tables }
 }
 
 // Rejoue le tirage avec la graine enregistrée pour vérifier qu'il n'a pas été truqué

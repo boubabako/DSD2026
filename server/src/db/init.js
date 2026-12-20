@@ -53,11 +53,16 @@ export const DEFAULT_SETTINGS = {
   // En production il démarre masqué ('false') tant que le lancement n'est pas autorisé :
   // l'admin le révèle ensuite d'un simple interrupteur dans Paramètres, sans redéploiement.
   invisibility_enabled: process.env.NODE_ENV === 'production' ? 'false' : 'true',
-  invisibility_deadline: '2026-12-29T23:59:00.000Z',
+  invisibility_deadline: '2026-12-18T23:59:00.000Z',
   invisibility_closed: 'false',
   invisibility_gift_date: '2026-12-30',
   invisibility_reveal_open: '',
-  invisibility_reveal_close: '2026-12-30T23:59:00.000Z'
+  invisibility_reveal_close: '2026-12-30T23:59:00.000Z',
+  // Programmation automatique des confrontations (édition 2026)
+  competition_end: '2026-12-30',
+  schedule_day_slots: '12:30,16:30,17:15,18:00,18:45',
+  schedule_thursday_slots: '10:00,10:45,11:30',
+  schedule_holidays: '2026-12-25'
 }
 
 export async function initDb() {
@@ -66,6 +71,12 @@ export async function initDb() {
   for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
     await pool.query('INSERT INTO settings(key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING', [key, value])
   }
+
+  // calendrier réel de l'édition 2026 : correction des anciennes valeurs provisoires uniquement
+  // (l'admin peut toujours modifier ensuite — on n'écrase jamais une valeur personnalisée)
+  await pool.query(`UPDATE settings SET value = '2026-12-18T23:59:00.000Z' WHERE key = 'registration_deadline' AND value = '2026-12-14T23:59:00.000Z'`)
+  await pool.query(`UPDATE settings SET value = '2026-12-21T08:00:00.000Z' WHERE key = 'competition_start' AND value = '2026-12-17T08:00:00.000Z'`)
+  await pool.query(`UPDATE settings SET value = '2026-12-18T23:59:00.000Z' WHERE key = 'invisibility_deadline' AND value = '2026-12-29T23:59:00.000Z'`)
 
   // les deux rencontres de football (hommes / femmes) existent toujours
   for (const sex of ['H', 'F']) {
@@ -77,9 +88,9 @@ export async function initDb() {
 
   for (const [index, game] of DEFAULT_GAMES.entries()) {
     const { rows } = await pool.query(
-      `INSERT INTO games(slug, name, description, icon, sort_order, game_mode) VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO games(slug, name, description, icon, sort_order, game_mode, format) VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT (slug) DO NOTHING RETURNING id`,
-      [game.slug, game.name, game.description, game.icon, index + 1, game.game_mode || 'solo']
+      [game.slug, game.name, game.description, game.icon, index + 1, game.game_mode || 'solo', ['ludo', 'cartes'].includes(game.slug) ? 'tables' : 'branches']
     )
     if (rows[0]) {
       await pool.query(

@@ -460,6 +460,18 @@ export async function adminRoutes(app) {
       if (next === 'published') {
         await notify({ type: 'draw', title: `Tirage publié : ${g.name}`, message: 'Les poules, adversaires et rencontres sont désormais consultables.', gameId: g.id }, db)
         await mailDrawPublished(g, db)
+        // programmation automatique des jours de match dès la publication
+        const { autoScheduleGame } = await import('../services/autosched.js')
+        const settings = await getSettings(db)
+        const count = await autoScheduleGame(db, g, settings)
+        if (count > 0) {
+          await notify({
+            type: 'schedule',
+            title: `Programme ${g.name}`,
+            message: `${count} confrontation(s) programmée(s) du 21 au 30 décembre — consultez vos dates dans votre espace participant.`,
+            gameId: g.id
+          }, db)
+        }
       }
       await audit(actor(request), `draw.${next}`, 'game', g.id, null, db)
       return g
@@ -475,6 +487,19 @@ export async function adminRoutes(app) {
       await audit(actor(request), 'draw.reset', 'game', game.id, null, db)
     })
     return { ok: true }
+  })
+
+  // programmation automatique des confrontations non encore datées (jours ouvrés, créneaux configurés)
+  app.post('/games/:id/schedule/auto', async (request) => {
+    const count = await tx(async (db) => {
+      const game = await getGame(db, request.params.id)
+      const { autoScheduleGame } = await import('../services/autosched.js')
+      const settings = await getSettings(db)
+      const n = await autoScheduleGame(db, game, settings)
+      await audit(actor(request), 'schedule.auto', 'game', game.id, { count: n }, db)
+      return n
+    })
+    return { ok: true, count }
   })
 
   // ---------- Dispatching & draft Call of Duty ----------
@@ -691,6 +716,79 @@ export async function adminRoutes(app) {
     const { rows } = await pool.query('DELETE FROM matches WHERE id = $1 RETURNING id', [request.params.id])
     if (!rows[0]) throw new HttpError(404, 'Match introuvable')
     await audit(actor(request), 'match.delete', 'match', rows[0].id)
+    return { ok: true }
+  })
+
+  // matchs du jour : toutes les confrontations d'une date, groupées par jeu — saisie rapide des résultats
+  app.get('/schedule/day', async (request) => {
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(request.query?.date || '') ? request.query.date : new Date().toISOString().slice(0, 10)
+    const { rows: matches } = await pool.query(
+      `SELECT m.id, m.game_id, m.round, m.branch, m.label, m.status, m.scheduled_at, m.location, m.is_bye,
+              m.participant1_id, m.participant2_id,
+              TRIM(p1.first_name || ' ' || p1.last_name) AS participant1_name,
+              TRIM(p2.first_name || ' ' || p2.last_name) AS participant2_name,
+              r.score1, r.score2, r.winner_id, g.name AS game_name, g.slug AS game_slug, g.format
+       FROM matches m JOIN games g ON g.id = m.game_id
+       LEFT JOIN participants p1 ON p1.id = m.participant1_id
+       LEFT JOIN participants p2 ON p2.id = m.participant2_id
+       LEFT JOIN match_results r ON r.match_id = m.id
+       WHERE (m.scheduled_at AT TIME ZONE 'UTC')::date = $1::date
+       ORDER BY m.scheduled_at, g.sort_order`,
+      [date]
+    )
+    const { rows: tables } = await pool.query(
+      `SELECT t.id, t.game_id, t.round, t.branch, t.label, t.status, t.scheduled_at, g.name AS game_name, g.slug AS game_slug
+       FROM game_tables t JOIN games g ON g.id = t.game_id
+       WHERE (t.scheduled_at AT TIME ZONE 'UTC')::date = $1::date
+       ORDER BY t.scheduled_at, g.sort_order`,
+      [date]
+    )
+    let tablePlayers = []
+    if (tables.length) {
+      const { rows: tp } = await pool.query(
+        `SELECT gtp.table_id, gtp.participant_id AS id, gtp.rank, TRIM(p.first_name || ' ' || p.last_name) AS name
+         FROM game_table_players gtp JOIN participants p ON p.id = gtp.participant_id
+         WHERE gtp.table_id = ANY($1::int[]) ORDER BY gtp.slot`,
+        [tables.map((t) => t.id)]
+      )
+      tablePlayers = tp
+    }
+    const tablesFull = tables.map((t) => ({
+      ...t,
+      players: tablePlayers.filter((p) => p.table_id === t.id).map(({ id, name, rank }) => ({ id, name, rank, advanced: rank != null && rank <= 2 }))
+    }))
+    // jours qui ont des confrontations (pour la navigation par date)
+    const { rows: days } = await pool.query(
+      `SELECT jour, SUM(n)::int AS total FROM (
+         SELECT (scheduled_at AT TIME ZONE 'UTC')::date AS jour, COUNT(*) AS n FROM matches WHERE scheduled_at IS NOT NULL GROUP BY jour
+         UNION ALL
+         SELECT (scheduled_at AT TIME ZONE 'UTC')::date AS jour, COUNT(*) AS n FROM game_tables WHERE scheduled_at IS NOT NULL GROUP BY jour
+       ) x GROUP BY jour ORDER BY jour`
+    )
+    const byGame = {}
+    for (const m of matches) {
+      if (!byGame[m.game_slug]) byGame[m.game_slug] = { slug: m.game_slug, name: m.game_name, format: m.format, matches: [], tables: [] }
+      byGame[m.game_slug].matches.push(m)
+    }
+    for (const t of tablesFull) {
+      if (!byGame[t.game_slug]) byGame[t.game_slug] = { slug: t.game_slug, name: t.game_name, format: 'tables', matches: [], tables: [] }
+      byGame[t.game_slug].tables.push(t)
+    }
+    return {
+      date,
+      days: days.map((d) => ({ date: d.jour.toISOString().slice(0, 10), total: d.total })),
+      games: Object.values(byGame)
+    }
+  })
+
+  // classement d'une table (format tables convergentes) : rankings = [{ participantId, rank }] complet
+  app.put('/tables/:id/result', async (request) => {
+    const rankings = Array.isArray(request.body?.rankings) ? request.body.rankings : []
+    await tx(async (db) => {
+      const { saveTableResult } = await import('../services/gametables.js')
+      await saveTableResult(db, Number(request.params.id), rankings)
+      await audit(actor(request), 'table.result', 'table', Number(request.params.id), { count: rankings.length }, db)
+    })
     return { ok: true }
   })
 

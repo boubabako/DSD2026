@@ -71,6 +71,62 @@
       </div>
     </section>
 
+    <!-- Annonces du moment : football ouvert, invisibilité à tirer -->
+    <section class="container-x mt-10">
+      <div class="grid gap-4 lg:grid-cols-2">
+        <div v-reveal class="group relative overflow-hidden rounded-3xl bg-forest p-6 text-white shadow-soft sm:p-7">
+          <div class="pointer-events-none absolute -right-10 -top-10 h-36 w-36 animate-spin-slow rounded-full border-[18px] border-lime/10" />
+          <div class="relative flex items-start gap-4">
+            <span class="grid h-12 w-12 shrink-0 animate-wiggle place-items-center rounded-2xl bg-lime text-forest"><GameIcon name="ball" cls="h-6 w-6" /></span>
+            <div>
+              <p class="text-xs font-bold uppercase tracking-widest text-lime">Inscriptions toujours ouvertes — football uniquement</p>
+              <p class="mt-2 font-display text-xl font-extrabold leading-snug">Les inscriptions aux jeux sont closes, mais vous pouvez encore rejoindre le match <span class="text-lime">DSD vs DPEX</span> jusqu'au 29 décembre !</p>
+              <RouterLink to="/inscription" class="mt-4 inline-flex items-center gap-2 rounded-full bg-lime px-5 py-2.5 text-sm font-extrabold text-forest transition hover:scale-105">
+                Rejoindre mon équipe
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+              </RouterLink>
+            </div>
+          </div>
+        </div>
+        <div v-reveal="120" class="group relative overflow-hidden rounded-3xl border-2 border-flame/30 bg-flame-100/50 p-6 shadow-soft sm:p-7">
+          <div class="pointer-events-none absolute -right-8 -bottom-8 h-32 w-32 rounded-full bg-flame/10 blur-2xl" />
+          <div class="relative flex items-start gap-4">
+            <span class="grid h-12 w-12 shrink-0 animate-wiggle place-items-center rounded-2xl bg-flame text-white" style="animation-delay: 300ms"><GameIcon name="dice" cls="h-6 w-6" /></span>
+            <div>
+              <p class="text-xs font-bold uppercase tracking-widest text-flame">Jeu d'invisibilité — c'est parti !</p>
+              <p class="mt-2 font-display text-xl font-extrabold leading-snug text-forest">Inscrits au Santa Secret : <span class="text-flame">tirez votre invisible dès maintenant</span> dans votre espace participant — la boucle est lancée !</p>
+              <RouterLink to="/espace" class="mt-4 inline-flex items-center gap-2 rounded-full bg-flame px-5 py-2.5 text-sm font-extrabold text-white transition hover:scale-105">
+                Tirer mon invisible
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+              </RouterLink>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Déroulement des jeux — frise chronologique -->
+    <section class="container-x py-20">
+      <div v-reveal class="max-w-2xl">
+        <span class="eyebrow">Déroulement des jeux</span>
+        <h2 class="section-title mt-4">Dix jours de <span class="text-flame">compétition</span></h2>
+        <p class="mt-3 text-forest/60">Du lundi 21 au mercredi 30 décembre — jamais les week-ends, pause le 25. Toutes les confrontations sont programmées entre 12h30-13h30 et 16h30-19h.</p>
+      </div>
+      <div class="relative mt-12">
+        <div class="absolute bottom-0 left-5 top-0 w-0.5 bg-gradient-to-b from-lime via-flame to-forest sm:left-1/2" />
+        <div class="space-y-8">
+          <div v-for="(step, i) in timeline" :key="step.date" v-reveal="i * 90" :class="['relative flex gap-5 sm:w-1/2', i % 2 ? 'sm:ml-auto sm:pl-10' : 'sm:flex-row-reverse sm:pr-10 sm:text-right']">
+            <span :class="['absolute top-1 z-10 grid h-10 w-10 shrink-0 place-items-center rounded-full border-4 border-white font-display text-xs font-extrabold shadow-lg', step.cls, i % 2 ? '-left-5 sm:-left-5' : '-left-5 sm:left-auto sm:-right-5']">{{ step.day }}</span>
+            <div class="ml-10 flex-1 rounded-2xl border border-forest/10 bg-white p-5 shadow-soft transition hover:-translate-y-1 hover:shadow-lg sm:ml-0">
+              <p class="text-xs font-bold uppercase tracking-widest" :class="step.accent">{{ step.date }}</p>
+              <p class="mt-1 font-display text-lg font-extrabold">{{ step.title }}</p>
+              <p class="mt-1 text-sm text-forest/60">{{ step.text }}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section id="jeux" class="container-x scroll-mt-24 py-24">
       <div class="mb-12 flex flex-col items-start justify-between gap-4 md:flex-row md:items-end">
         <div v-reveal>
@@ -273,6 +329,17 @@ const startLabel = computed(() => {
 })
 const palette = ['bg-lime text-forest', 'bg-forest text-lime', 'bg-flame text-white']
 const newsTypes = { draw: 'Tirage', result: 'Résultat', schedule: 'Calendrier', registration: 'Inscriptions', info: 'Info' }
+
+// déroulement des jeux — édition 2026 (jamais les week-ends, pause le 25, jeudis en demi-journée)
+const timeline = [
+  { day: '18', date: 'Vendredi 18 décembre', title: 'Clôture des inscriptions jeux', text: 'Les inscriptions aux jeux et concours sont closes — seul le match de football reste ouvert.', cls: 'bg-forest/10 text-forest', accent: 'text-forest/50' },
+  { day: '21', date: 'Lundi 21 décembre', title: 'Proclamation du programme & coup d\'envoi', text: 'Publication officielle des tableaux, début des compétitions — et ouverture du tirage d\'invisibilité !', cls: 'bg-forest text-lime', accent: 'text-forest' },
+  { day: '23', date: 'Mercredi 23 décembre', title: 'Dispatching Call of Duty', text: 'La grande partie de dispatching départage les 20 joueurs et désigne les 4 hôtes.', cls: 'bg-flame text-white', accent: 'text-flame' },
+  { day: '24', date: 'Jeudi 24 décembre (demi-journée)', title: 'Fin de la draft CoD à midi', text: 'Les 4 hôtes complètent leurs équipes de 5 — matchs du matin uniquement.', cls: 'bg-lime text-forest', accent: 'text-forest' },
+  { day: '25', date: 'Vendredi 25 décembre', title: 'Pause — jour férié', text: 'Aucune compétition. Joyeux Noël !', cls: 'bg-mint text-forest/40', accent: 'text-forest/40' },
+  { day: '28', date: 'Lundi 28 & mardi 29 décembre', title: 'Matchs Call of Duty & dernières confrontations', text: 'Les équipes CoD s\'affrontent par branches — et le mardi, match de football DSD vs DPEX !', cls: 'bg-flame text-white', accent: 'text-flame' },
+  { day: '30', date: 'Mercredi 30 décembre', title: 'Finales, podiums & récompenses', text: 'Toutes les finales dont celle de Call of Duty, la proclamation des champions et la remise des récompenses.', cls: 'bg-forest text-lime ring-4 ring-flame/40', accent: 'text-flame' }
+]
 
 const stats = computed(() => [
   { label: 'Participants', value: data.value?.participants || 0, cls: 'text-forest' },

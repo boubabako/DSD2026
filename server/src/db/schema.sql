@@ -344,3 +344,45 @@ CREATE TABLE IF NOT EXISTS football_moves (
 CREATE INDEX IF NOT EXISTS idx_collaborators_email ON collaborators(email);
 CREATE INDEX IF NOT EXISTS idx_invisibility_draw_batch ON invisibility_draw(draw_batch_id);
 CREATE INDEX IF NOT EXISTS idx_football_registrations_team ON football_registrations(team, sex);
+
+-- ---------------------------------------------------------------------------
+-- Format tables convergentes (Ludo, 8 Américain) : la table de 4 est l'unité,
+-- les 2 premiers avancent et forment de nouvelles tables jusqu'à la table finale.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS game_tables (
+  id SERIAL PRIMARY KEY,
+  game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  round INTEGER NOT NULL DEFAULT 1,
+  position INTEGER NOT NULL DEFAULT 0,
+  branch TEXT NOT NULL DEFAULT '',
+  label TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'finished')),
+  next_table_id INTEGER REFERENCES game_tables(id) ON DELETE SET NULL,
+  loser_next_table_id INTEGER REFERENCES game_tables(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS game_table_players (
+  id SERIAL PRIMARY KEY,
+  table_id INTEGER NOT NULL REFERENCES game_tables(id) ON DELETE CASCADE,
+  participant_id INTEGER REFERENCES participants(id) ON DELETE CASCADE,
+  slot INTEGER NOT NULL DEFAULT 0,
+  rank INTEGER,
+  source_table_id INTEGER REFERENCES game_tables(id) ON DELETE SET NULL,
+  UNIQUE (table_id, participant_id)
+);
+
+-- programmation des tables (comme les matchs)
+ALTER TABLE game_tables ADD COLUMN IF NOT EXISTS scheduled_at TIMESTAMPTZ;
+ALTER TABLE game_tables ADD COLUMN IF NOT EXISTS location TEXT NOT NULL DEFAULT '';
+
+CREATE INDEX IF NOT EXISTS idx_game_tables_game ON game_tables(game_id, branch, round, position);
+CREATE INDEX IF NOT EXISTS idx_game_table_players_table ON game_table_players(table_id);
+
+-- le format 'tables' rejoint les formats autorisés
+ALTER TABLE games DROP CONSTRAINT IF EXISTS games_format_check;
+ALTER TABLE games ADD CONSTRAINT games_format_check CHECK (format IN ('branches', 'pools_knockout', 'knockout', 'league', 'custom', 'tables'));
+
+-- ludo et 8 américain adoptent le format tables convergentes
+UPDATE games SET format = 'tables' WHERE slug IN ('ludo', 'cartes') AND format = 'branches';

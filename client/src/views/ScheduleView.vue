@@ -54,6 +54,34 @@
         </TransitionGroup>
       </div>
     </div>
+
+    <!-- Tous les arbres des compétitions — l'avancement global jeu par jeu -->
+    <div class="mt-20">
+      <div v-reveal class="max-w-2xl">
+        <span class="eyebrow">Arbres des compétitions</span>
+        <h2 class="section-title mt-4">L'avancement <span class="text-flame">jeu par jeu</span></h2>
+        <p class="mt-3 text-forest/60">Suivez la progression de chaque tableau : qui avance, qui est éliminé, et les finales qui se profilent vers le 30 décembre.</p>
+      </div>
+      <div class="mt-8 space-y-4">
+        <div v-for="(g, i) in games" :key="g.slug" v-reveal="i * 60" class="overflow-hidden rounded-3xl border-2 border-forest/10 bg-white shadow-soft">
+          <button type="button" class="flex w-full items-center justify-between px-5 py-4 text-left transition hover:bg-mint/60" @click="toggleTree(g.slug)">
+            <span class="flex items-center gap-3">
+              <span class="grid h-10 w-10 place-items-center rounded-xl bg-forest text-lime"><GameIcon :name="g.icon" cls="h-5 w-5" /></span>
+              <span>
+                <span class="block font-display text-lg font-extrabold">{{ g.name }}</span>
+                <span class="block text-xs text-forest/50">{{ g.participant_count }} participants</span>
+              </span>
+            </span>
+            <span :class="['grid h-8 w-8 place-items-center rounded-full transition-transform duration-300', treeOpen.has(g.slug) ? 'rotate-180 bg-lime text-forest' : 'bg-mint text-forest/50']">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m6 9 6 6 6-6"/></svg>
+            </span>
+          </button>
+          <div v-if="treeOpen.has(g.slug)" class="border-t border-forest/10 bg-mint/30 p-4 animate-pop">
+            <GameTree :slug="g.slug" />
+          </div>
+        </div>
+      </div>
+    </div>
   </section>
 </template>
 
@@ -61,6 +89,8 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MatchCard from '../components/MatchCard.vue'
+import GameTree from '../components/GameTree.vue'
+import GameIcon from '../components/GameIcon.vue'
 import { api } from '../api'
 import { site } from '../store'
 import { formatDay, formatTime } from '../utils'
@@ -71,6 +101,13 @@ const filters = reactive({ game: route.query.game || '', date: route.query.date 
 const matches = ref([])
 const options = ref({ days: [], phases: [] })
 const loading = ref(true)
+const treeOpen = ref(new Set())
+function toggleTree(slug) {
+  const next = new Set(treeOpen.value)
+  if (next.has(slug)) next.delete(slug)
+  else next.add(slug)
+  treeOpen.value = next
+}
 const games = computed(() => (site.data?.games || []).filter((g) => g.published))
 
 const grouped = computed(() => {

@@ -64,7 +64,9 @@
             </div>
 
             <div v-else-if="tab === 'bracket'">
-              <BracketView v-if="data.bracket.length" :phases="data.bracket" />
+              <ConvergentBracket v-if="data.tables" :tables="data.tables" />
+              <ConvergentBracket v-else-if="data.game.format === 'branches' && data.matches.length" :matches="data.matches" />
+              <BracketView v-else-if="data.bracket.length" :phases="data.bracket" />
               <EmptyState v-else text="Le tableau final sera généré à l’issue de la phase de poules." />
             </div>
 
@@ -108,6 +110,7 @@ import GameIcon from '../components/GameIcon.vue'
 import PoolTable from '../components/PoolTable.vue'
 import MatchCard from '../components/MatchCard.vue'
 import BracketView from '../components/BracketView.vue'
+import ConvergentBracket from '../components/ConvergentBracket.vue'
 import { api } from '../api'
 import { initials } from '../utils'
 
@@ -134,7 +137,7 @@ const matchGroups = computed(() => {
 const tabs = computed(() => {
   const list = []
   if (data.value?.pools.length) list.push({ key: 'pools', label: data.value.game.format === 'league' ? 'Classement' : 'Poules' })
-  if (data.value?.bracket.length || data.value?.game.format === 'pools_knockout') list.push({ key: 'bracket', label: 'Tableau final' })
+  if (data.value?.bracket.length || data.value?.tables || data.value?.game.format === 'pools_knockout') list.push({ key: 'bracket', label: 'Tableau final' })
   list.push({ key: 'matches', label: 'Rencontres' }, { key: 'participants', label: 'Participants' }, { key: 'rewards', label: 'Récompenses' })
   return list
 })

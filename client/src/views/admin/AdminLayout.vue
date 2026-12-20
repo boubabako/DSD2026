@@ -63,6 +63,7 @@ const links = [
   { to: '/admin/participants', label: 'Participants', icon: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 9M22 21a7 7 0 0 0-4-6.3"/>' },
   { to: '/admin/jeux', label: 'Jeux & formats', icon: '<rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 11v3M5.5 12.5h3"/><circle cx="16" cy="11.5" r="1"/><circle cx="18" cy="13.5" r="1"/>' },
   { to: '/admin/tirages', label: 'Tirages & tableaux', icon: '<path d="M3 5h6v4H3zM3 15h6v4H3zM15 10h6v4h-6zM9 7h3v10H9M12 12h3"/>' },
+  { to: '/admin/aujourdhui', label: 'Matchs du jour', icon: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>' },
   { to: '/admin/rencontres', label: 'Calendrier & résultats', icon: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14h3"/>' },
   { to: '/admin/invisibilite', label: 'Jeu d\u2019invisibilit\u00e9', icon: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>' },
   { to: '/admin/football', label: 'Football DSD/DPEX', icon: '<circle cx="12" cy="12" r="9"/><path d="M12 7l-4 3 1.5 4.5h5L16 10z"/>' },
