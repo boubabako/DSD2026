@@ -910,6 +910,45 @@ export async function adminRoutes(app) {
     return { result, id }
   })
 
+  // test direct du serveur SMTP (Zoho par ex.) — ignore Resend volontairement :
+  // vérifie d'abord la connexion et l'authentification, puis envoie un vrai e-mail via SMTP
+  app.post('/emails/test-smtp', async (request) => {
+    const to = normalizeEmail(request.body?.to)
+    if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) throw new HttpError(400, 'Adresse e-mail invalide')
+    const settings = await getSettings()
+    const { buildTransporter } = await import('../services/mailer.js')
+    const transport = buildTransporter(settings)
+    if (!transport) throw new HttpError(400, 'SMTP non configuré — renseignez hôte, port, utilisateur et activez le SMTP dans Paramètres.')
+    // 1. connexion + authentification
+    try {
+      await transport.verify()
+    } catch (err) {
+      const msg = String(err.message || err)
+      let hint = 'Vérifiez l’hôte, le port et le mot de passe.'
+      if (/auth|credential|535|534/i.test(msg)) hint = 'Authentification refusée : si la double authentification est active sur Zoho, il faut un mot de passe d’application (et non le mot de passe du compte).'
+      if (/timeout|ETIMEDOUT|ECONNREFUSED/i.test(msg)) hint = 'Le serveur SMTP est injoignable — vérifiez l’hôte et le port (587 avec STARTTLS).'
+      await audit(actor(request), 'email.test_smtp', null, null, { to, result: 'verify_failed', error: msg.slice(0, 300) })
+      return { result: 'failed', step: 'connexion', error: msg.slice(0, 300), hint }
+    }
+    // 2. envoi réel via SMTP
+    const from = settings.smtp_from || settings.smtp_user
+    try {
+      await transport.sendMail({
+        from, to,
+        subject: 'Test SMTP direct — Festivités TORONTO 2026',
+        text: `Bonjour,\n\nCet e-mail est passé directement par le serveur SMTP (sans Resend).\nSi vous le recevez, le relais SMTP de secours est opérationnel : il prendra automatiquement le relais quand le quota Resend sera atteint.\n\n— TORONTO 2026`
+      })
+      await audit(actor(request), 'email.test_smtp', null, null, { to, result: 'sent' })
+      return { result: 'sent' }
+    } catch (err) {
+      const msg = String(err.message || err)
+      let hint = 'Connexion réussie mais envoi refusé.'
+      if (/sender|from|553|550|relay/i.test(msg)) hint = 'Adresse expéditrice refusée : Zoho exige généralement que l’adresse d’envoi soit identique au compte SMTP (ou un alias vérifié). Alignez « Expéditeur affiché » sur l’utilisateur SMTP.'
+      await audit(actor(request), 'email.test_smtp', null, null, { to, result: 'send_failed', error: msg.slice(0, 300) })
+      return { result: 'failed', step: 'envoi', error: msg.slice(0, 300), hint }
+    }
+  })
+
   app.post('/emails/retry', async () => {
     const { rows } = await pool.query("UPDATE email_logs SET status = 'pending', error = NULL WHERE status = 'failed' RETURNING id")
     const n = await deliverPending(rows.length || 20)

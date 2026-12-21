@@ -1,20 +1,4 @@
-Retardataires invisibilite, creneaux 12h-14h/16h-17h, bascule Zoho et gestion des e-mails
-
-- Vagues de retardataires du jeu d invisibilite : chaines circulaires
-  independantes creees par l admin (A donne a B, B a C, C a A...), isolation
-  totale du tirage principal, comptes crees automatiquement avec mot de passe
-  temporaire visible en permanence cote admin, e-mail d invitation neutre,
-  acceptation obligatoire (telephone + preferences) puis tirage dans l urne
-  animee comme tout le monde
-- Nouveaux creneaux : 12h00-14h00 et 16h00-17h00, demi-journees 12h00-14h00,
-  regeneration automatique des horaires des rencontres non jouees (les tirages
-  et compositions ne sont jamais touches)
-- Correctif : les tables ludo/8 americain apparaissent dans l onglet Rencontres
-  des pages publiques et dans l espace participant (dates, colistiers, rangs)
-- E-mails : bascule automatique Resend -> SMTP de secours (Zoho) quand le
-  quota journalier/mensuel est atteint
-- Admin e-mails : selection multiple, annulation d envois en attente, remise
-  en file, suppression du journal
+Test SMTP direct : bouton de verification Zoho avec diagnostic detaille
 
 Generated with [Devin](https://devin.ai)
 

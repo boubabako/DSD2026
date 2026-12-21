@@ -57,9 +57,18 @@
       <div class="flex-1">
         <label class="label">Envoyer un e-mail de test</label>
         <input v-model.trim="testTo" type="email" required class="input" placeholder="prenom.nom@gs2e.ci" />
+        <p class="mt-1 text-[11px] text-forest/40">« Tester » passe par le canal normal (Resend) — « Tester le SMTP » force le passage par Zoho/le serveur SMTP configuré.</p>
       </div>
       <button class="btn-primary" :disabled="testing">{{ testing ? 'Envoi…' : 'Tester' }}</button>
+      <button type="button" class="btn-dark" :disabled="testingSmtp" @click.prevent="sendTestSmtp">{{ testingSmtp ? 'Test SMTP…' : 'Tester le SMTP' }}</button>
     </form>
+    <!-- diagnostic SMTP détaillé -->
+    <div v-if="smtpDiag" :class="['card mt-3 border-2 text-sm animate-pop', smtpDiag.result === 'sent' ? 'border-lime bg-lime/20' : 'border-red-300 bg-red-50']">
+      <p class="font-extrabold">{{ smtpDiag.result === 'sent' ? '✓ SMTP opérationnel — e-mail envoyé via le serveur SMTP !' : '✗ Étape « ' + smtpDiag.step + ' » en échec' }}</p>
+      <p v-if="smtpDiag.error" class="mt-1 font-mono text-xs text-red-600">{{ smtpDiag.error }}</p>
+      <p v-if="smtpDiag.hint" class="mt-1 font-semibold">{{ smtpDiag.hint }}</p>
+      <p v-if="smtpDiag.result === 'sent'" class="mt-1 text-forest/60">Vérifiez la boîte de réception du destinataire (et les spams). Le relais SMTP prendra automatiquement le relais quand le quota Resend sera atteint.</p>
+    </div>
 
     <!-- Diffusion groupée -->
     <details class="card mt-5">
@@ -210,6 +219,22 @@ async function sendTest() {
     testTo.value = ''
     load()
   } catch (err) { toast(err.message, 'error') } finally { testing.value = false }
+}
+
+const testingSmtp = ref(false)
+const smtpDiag = ref(null)
+async function sendTestSmtp() {
+  if (!testTo.value) { toast('Saisissez une adresse de test', 'error'); return }
+  testingSmtp.value = true
+  smtpDiag.value = null
+  try {
+    const res = await api.post('/admin/emails/test-smtp', { to: testTo.value })
+    smtpDiag.value = res
+  } catch (err) {
+    smtpDiag.value = { result: 'failed', step: 'requête', error: err.message, hint: '' }
+  } finally {
+    testingSmtp.value = false
+  }
 }
 
 async function retry() {

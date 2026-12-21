@@ -38,7 +38,7 @@ function resendSend(apiKey, { from, to, subject, text }) {
 let transporter = null
 let transporterKey = ''
 
-function buildTransporter(settings) {
+export function buildTransporter(settings) {
   const key = [settings.smtp_host, settings.smtp_port, settings.smtp_user, settings.smtp_enabled].join('|')
   if (key === transporterKey) return transporter
   transporterKey = key
