@@ -1,4 +1,9 @@
-Test direct du secours Brevo depuis l onglet E-mails
+Frontend servi par Render : le build compile aussi le client
+
+Netlify gratuit bloque les deploiements (minutes de build epuisees).
+Render sait deja servir client/dist : le build command compile le client
+avant de demarrer l API — tout le site est desormais disponible depuis
+l URL Render, un seul endroit, plus aucune dependance a Netlify.
 
 Generated with [Devin](https://devin.ai)
 
