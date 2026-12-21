@@ -1,12 +1,14 @@
-Correctif onglet Rencontres vide + secours e-mail Brevo en HTTPS
+Fin des e-mails automatiques : validation admin obligatoire, groupes par type
 
-- Bug critique : Math.max(...arr.length) plantait le rendu des rencontres
-  ludo/8 americain (spread sur un nombre) — onglet completement vide
-- Render gratuit bloque les ports SMTP 25/465/587 depuis sept. 2025 :
-  Zoho SMTP ne peut physiquement pas fonctionner. Ajout de Brevo comme
-  secours HTTPS (300 e-mails/jour gratuits) dans la chaine Resend ->
-  Brevo -> SMTP -> differe. Aucun e-mail perdu.
-- Champ cle API Brevo dans les parametres avec guide de configuration
+- Rappels automatiques vous devez jouer : generation supprimee du scheduler,
+  ceux deja en file sont annules au demarrage
+- Nouveau modele : tout e-mail non urgent arrive en statut a valider et ne
+  part JAMAIS sans validation de l admin. Seuls restent immediats les reponses
+  a une action utilisateur (mot de passe oublie) ou les actions admin
+  explicites (test, diffusion redigee a la main)
+- Onglet E-mails : section de validation avec groupes par type+sujet, apercu
+  des destinataires, valider le groupe / tout valider / rejeter definitivement
+- Envoi immediat des groupes valides sans attendre le planificateur
 
 Generated with [Devin](https://devin.ai)
 

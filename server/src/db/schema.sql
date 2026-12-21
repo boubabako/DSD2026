@@ -225,6 +225,11 @@ CREATE TABLE IF NOT EXISTS email_logs (
   sent_at TIMESTAMPTZ
 );
 
+-- statuts ajoutés après coup : 'approval' (validation admin obligatoire) et 'cancelled'
+-- la contrainte d'origine est remplacée par la liste complète
+ALTER TABLE email_logs DROP CONSTRAINT IF EXISTS email_logs_status_check;
+ALTER TABLE email_logs ADD CONSTRAINT email_logs_status_check CHECK (status IN ('approval', 'pending', 'sent', 'failed', 'simulated', 'deferred', 'cancelled'));
+
 CREATE TABLE IF NOT EXISTS audit_logs (
   id SERIAL PRIMARY KEY,
   actor TEXT NOT NULL DEFAULT 'system',
@@ -413,3 +418,7 @@ ALTER TABLE games ADD CONSTRAINT games_format_check CHECK (format IN ('branches'
 
 -- ludo et 8 américain adoptent le format tables convergentes
 UPDATE games SET format = 'tables' WHERE slug IN ('ludo', 'cartes') AND format = 'branches';
+
+-- rappels automatiques de matchs supprimés : ceux encore en file sont annulés une fois pour toutes
+UPDATE email_logs SET status = 'cancelled', error = 'rappels automatiques désactivés par l’administration'
+WHERE type IN ('match-reminder', 'reminder') AND status IN ('pending', 'deferred');

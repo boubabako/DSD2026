@@ -863,6 +863,72 @@ export async function adminRoutes(app) {
     return { emails: rows, stats: Object.fromEntries(stats.map((s) => [s.status, s.count])), quota: await quotaUsage() }
   })
 
+  // ---------- Validation des e-mails avant envoi ----------
+  // Plus aucun e-mail automatique ne part directement : tout est regroupé par
+  // (type, sujet) et attend la validation de l'admin. Valider un groupe envoie
+  // tous ses e-mails ; rejeter les annule définitivement.
+
+  // groupes en attente de validation, avec aperçu des destinataires
+  app.get('/emails/pending-approval', async () => {
+    const { rows } = await pool.query(
+      `SELECT type, subject, COUNT(*)::int AS count, MIN(created_at) AS first_at, MAX(created_at) AS last_at
+       FROM email_logs WHERE status = 'approval'
+       GROUP BY type, subject ORDER BY first_at`
+    )
+    const { rows: recipients } = await pool.query(
+      `SELECT type, subject, recipient FROM email_logs WHERE status = 'approval' ORDER BY recipient`
+    )
+    return {
+      groups: rows.map((g) => ({
+        type: g.type,
+        subject: g.subject,
+        count: g.count,
+        first_at: g.first_at,
+        recipients: recipients.filter((r) => r.type === g.type && r.subject === g.subject).map((r) => r.recipient)
+      }))
+    }
+  })
+
+  function groupFilter(body, values) {
+    // cible soit des ids précis, soit un groupe entier (type + sujet)
+    const ids = (body?.ids || []).map(Number).filter(Boolean)
+    if (ids.length) { values.push(ids); return { sql: `id = ANY($${values.length}::int[])`, target: 'ids' } }
+    if (body?.type && body?.subject) {
+      values.push(String(body.type), String(body.subject))
+      return { sql: `type = $${values.length - 1} AND subject = $${values.length}`, target: 'group' }
+    }
+    return null
+  }
+
+  // valider : les e-mails passent en file d'envoi et partent immédiatement
+  app.post('/emails/approve', async (request) => {
+    const values = []
+    const filter = groupFilter(request.body, values)
+    if (!filter) throw new HttpError(400, 'Sélectionnez un groupe ou des e-mails à valider')
+    const { rowCount } = await pool.query(
+      `UPDATE email_logs SET status = 'pending', error = NULL WHERE status = 'approval' AND ${filter.sql}`,
+      values
+    )
+    await audit(actor(request), 'emails.approve', 'email_log', null, { count: rowCount, by: filter.target })
+    // expédition immédiate — pas besoin d'attendre le prochain passage du planificateur
+    const { deliverPending } = await import('../services/mailer.js')
+    deliverPending(rowCount + 5).catch(() => {})
+    return { ok: true, approved: rowCount }
+  })
+
+  // rejeter : les e-mails du groupe sont annulés et ne partiront jamais
+  app.post('/emails/reject', async (request) => {
+    const values = []
+    const filter = groupFilter(request.body, values)
+    if (!filter) throw new HttpError(400, 'Sélectionnez un groupe ou des e-mails à rejeter')
+    const { rowCount } = await pool.query(
+      `UPDATE email_logs SET status = 'cancelled', error = 'rejeté avant envoi par l’administration' WHERE status = 'approval' AND ${filter.sql}`,
+      values
+    )
+    await audit(actor(request), 'emails.reject', 'email_log', null, { count: rowCount, by: filter.target })
+    return { ok: true, rejected: rowCount }
+  })
+
   // annulation d'e-mails en attente/différés — ils ne partiront jamais
   app.post('/emails/cancel', async (request) => {
     const ids = (request.body?.ids || []).map(Number).filter(Boolean)

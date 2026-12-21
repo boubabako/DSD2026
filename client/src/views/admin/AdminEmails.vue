@@ -83,6 +83,43 @@
       </form>
     </details>
 
+    <!-- EN ATTENTE DE VALIDATION — aucun e-mail automatique ne part sans votre accord -->
+    <div v-if="groups.length" class="card mt-6 border-2 border-flame/50 bg-flame-100/30 animate-pop">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="font-display text-lg font-extrabold text-flame-600">
+          {{ groups.reduce((n, g) => n + g.count, 0) }} e-mail(s) en attente de votre validation
+        </h2>
+        <div class="flex gap-2">
+          <button class="btn-primary btn-sm" :disabled="actionBusy" @click="approveAll">Tout valider et envoyer</button>
+        </div>
+      </div>
+      <p class="mt-1 text-xs text-forest/50">Regroupés par type et sujet. Rien ne part tant que vous n'avez pas validé — le rejet annule définitivement l'envoi.</p>
+      <div class="mt-4 space-y-3">
+        <div v-for="g in groups" :key="g.type + '|' + g.subject" class="rounded-2xl border border-forest/10 bg-white p-4">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="chip bg-mint px-2 py-0.5 text-[11px]">{{ typeLabels[g.type] || g.type }}</span>
+                <span class="chip bg-flame-100 px-2 py-0.5 text-[11px] font-extrabold text-flame-600">× {{ g.count }}</span>
+                <span class="text-xs text-forest/40">depuis {{ formatDateTime(g.first_at) }}</span>
+              </div>
+              <p class="mt-1 truncate font-display font-extrabold">{{ g.subject }}</p>
+              <details class="mt-1">
+                <summary class="cursor-pointer text-xs font-semibold text-forest/50 hover:text-forest">Voir les {{ g.count }} destinataires</summary>
+                <div class="mt-1 flex max-h-32 flex-wrap gap-1 overflow-y-auto scrollbar-thin">
+                  <span v-for="r in g.recipients" :key="r" class="rounded-full bg-mint px-2 py-0.5 font-mono text-[10px] text-forest/70">{{ r }}</span>
+                </div>
+              </details>
+            </div>
+            <div class="flex shrink-0 gap-2">
+              <button class="rounded-full bg-forest px-4 py-1.5 text-xs font-bold text-lime transition hover:scale-105" :disabled="actionBusy" @click="approve(g)">✓ Valider et envoyer</button>
+              <button class="rounded-full bg-red-500 px-4 py-1.5 text-xs font-bold text-white transition hover:scale-105" :disabled="actionBusy" @click="reject(g)">✕ Rejeter</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Journal -->
     <div class="mt-6 flex flex-wrap items-center gap-3">
       <input v-model.trim="q" class="input max-w-xs" placeholder="Rechercher un destinataire…" @input="load" />
@@ -90,6 +127,7 @@
         <option value="">Tous statuts</option>
         <option value="sent">Envoyés</option>
         <option value="simulated">Simulés</option>
+        <option value="approval">À valider</option>
         <option value="pending">En attente</option>
         <option value="deferred">Différés</option>
         <option value="cancelled">Annulés</option>
@@ -151,8 +189,8 @@ const smtpInfo = ref(null)
 const bc = reactive({ subject: '', message: '' })
 
 const typeLabels = { registration: 'Inscription', password: 'Mot de passe', draw: 'Tirage', match: 'Match', 'match-reminder': 'Rappel match', reminder: 'Rappel', broadcast: 'Diffusion', test: 'Test', info: 'Info' }
-const statusLabels = { sent: 'Envoyé', simulated: 'Simulé', pending: 'En attente', deferred: 'Différé', cancelled: 'Annulé', failed: 'Échec' }
-const statusCls = { sent: 'bg-lime text-forest', simulated: 'bg-mint text-forest/60', pending: 'bg-flame-100 text-flame-600', deferred: 'bg-flame-100 text-flame-600', cancelled: 'bg-mint text-forest/40 line-through', failed: 'bg-red-50 text-red-600' }
+const statusLabels = { sent: 'Envoyé', simulated: 'Simulé', approval: 'À valider', pending: 'En attente', deferred: 'Différé', cancelled: 'Annulé', failed: 'Échec' }
+const statusCls = { sent: 'bg-lime text-forest', simulated: 'bg-mint text-forest/60', approval: 'bg-flame text-white', pending: 'bg-flame-100 text-flame-600', deferred: 'bg-flame-100 text-flame-600', cancelled: 'bg-mint text-forest/40 line-through', failed: 'bg-red-50 text-red-600' }
 
 // sélection multiple + actions groupées (annuler / remettre en file / supprimer)
 const selected = ref(new Set())
@@ -207,6 +245,7 @@ async function load() {
 
 onMounted(async () => {
   load()
+  loadGroups()
   smtpInfo.value = (await api.get('/admin/settings')).settings
 })
 
@@ -219,6 +258,43 @@ async function sendTest() {
     testTo.value = ''
     load()
   } catch (err) { toast(err.message, 'error') } finally { testing.value = false }
+}
+
+// validation des groupes d'e-mails avant envoi
+const groups = ref([])
+async function loadGroups() {
+  try {
+    const res = await api.get('/admin/emails/pending-approval')
+    groups.value = res.groups
+  } catch { groups.value = [] }
+}
+async function approve(g) {
+  if (!(await uiConfirm({ title: `Envoyer ${g.count} e-mail(s) ?`, message: `« ${g.subject} » partira immédiatement aux ${g.count} destinataires.`, confirmLabel: 'Valider et envoyer' }))) return
+  actionBusy.value = true
+  try {
+    await api.post('/admin/emails/approve', { type: g.type, subject: g.subject })
+    toast(`${g.count} e-mail(s) validé(s) — envoi en cours`)
+    loadGroups(); load()
+  } catch (err) { toast(err.message, 'error') } finally { actionBusy.value = false }
+}
+async function approveAll() {
+  const total = groups.value.reduce((n, g) => n + g.count, 0)
+  if (!(await uiConfirm({ title: `Tout valider (${total} e-mails) ?`, message: 'Tous les groupes en attente seront envoyés immédiatement.', confirmLabel: 'Tout envoyer' }))) return
+  actionBusy.value = true
+  try {
+    for (const g of groups.value) await api.post('/admin/emails/approve', { type: g.type, subject: g.subject })
+    toast(`${total} e-mail(s) validé(s) — envoi en cours`)
+    loadGroups(); load()
+  } catch (err) { toast(err.message, 'error') } finally { actionBusy.value = false }
+}
+async function reject(g) {
+  if (!(await uiConfirm({ title: `Rejeter ${g.count} e-mail(s) ?`, message: `« ${g.subject} » ne sera JAMAIS envoyé. Irréversible.`, confirmLabel: 'Rejeter définitivement', danger: true }))) return
+  actionBusy.value = true
+  try {
+    await api.post('/admin/emails/reject', { type: g.type, subject: g.subject })
+    toast(`${g.count} e-mail(s) rejeté(s)`)
+    loadGroups(); load()
+  } catch (err) { toast(err.message, 'error') } finally { actionBusy.value = false }
 }
 
 const testingSmtp = ref(false)

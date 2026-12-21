@@ -144,14 +144,20 @@ function withCommissaireSignature(body) {
   return `Bonjour,\n\nIci le commissaire !\n\n${body}`
 }
 
+// Types expédiés immédiatement sans validation : réponses à une action de l'utilisateur
+// (mot de passe oublié) ou action explicite de l'admin (test, diffusion rédigée à la main).
+// TOUT le reste attend une validation admin dans l'onglet E-mails — plus aucun envoi automatique.
+const AUTO_APPROVED_TYPES = new Set(['password', 'test', 'broadcast'])
+
 export async function queueEmail({ to, subject, body, type = 'info', priority = 5 }, db = pool) {
+  const auto = AUTO_APPROVED_TYPES.has(type)
   const { rows } = await db.query(
-    'INSERT INTO email_logs(recipient, subject, body, type, priority) VALUES ($1, $2, $3, $4, $5) RETURNING id',
-    [to, subject, withCommissaireSignature(body), type, priority]
+    'INSERT INTO email_logs(recipient, subject, body, type, priority, status) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
+    [to, subject, withCommissaireSignature(body), type, priority, auto ? 'pending' : 'approval']
   )
   const id = rows[0].id
-  // Envoi immédiat en arrière-plan (ne bloque pas la requête)
-  setImmediate(() => deliver(id).catch(() => {}))
+  // Envoi immédiat en arrière-plan uniquement pour les types auto-approuvés
+  if (auto) setImmediate(() => deliver(id).catch(() => {}))
   return id
 }
 

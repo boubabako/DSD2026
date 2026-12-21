@@ -27,7 +27,9 @@ export async function runSchedulerTick(log = console) {
   const done = []
   try {
     await deliverPending()
-    await mailMatchReminder()
+    // rappels automatiques « vous devez jouer » : désactivés — l'administrateur
+    // préfère informer les participants lui-même. Les autres e-mails automatiques
+    // éventuels restent bloqués en attente de validation dans l'onglet E-mails.
     const settings = await getSettings()
     // jeu d'invisibilité : tirage automatique juste après la clôture des inscriptions (une seule fois)
     if (settings.invisibility_enabled !== 'false' && settings.invisibility_deadline && new Date() >= new Date(settings.invisibility_deadline)) {

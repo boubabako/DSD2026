@@ -91,7 +91,8 @@ await test('inscriptions : création + mot de passe + e-mail normalisé', async 
   }
   const { rows: mails } = await pool.query("SELECT recipient, subject, type, status FROM email_logs WHERE type = 'registration'")
   assert.equal(mails.length, 9, 'un e-mail de confirmation par inscription')
-  assert.ok(mails.every((m) => ['simulated', 'sent', 'pending'].includes(m.status)), 'e-mails traités (simulation sans SMTP)')
+  // nouveau modèle : les e-mails non urgents attendent la validation de l'admin avant tout envoi
+  assert.ok(mails.every((m) => m.status === 'approval'), 'e-mails en attente de validation admin (plus aucun envoi automatique)')
   assert.ok(mails[0].subject.includes('Inscription confirmée'))
 })
 
