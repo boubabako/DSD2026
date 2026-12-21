@@ -21,7 +21,7 @@
                 <h1 class="font-display text-4xl font-extrabold sm:text-5xl">{{ data.game.name }}</h1>
                 <p v-if="data.game.description" class="mt-2 max-w-2xl text-sm leading-relaxed text-white/80">{{ data.game.description }}</p>
                 <p v-if="data.game.mode_label" class="mt-1.5 text-xs font-semibold text-lime">{{ data.game.mode_label }}</p>
-                <p class="mt-1 text-sm text-white/60">{{ data.participants.length }} participants · {{ playedCount }}/{{ realMatches.length }} rencontres jouées</p>
+                <p class="mt-1 text-sm text-white/60">{{ data.participants.length }} participants · {{ playedCount }}/{{ totalCount }} rencontres jouées</p>
                 <p v-if="data.game.draw_seed" class="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold text-white/70" title="Graine du tirage au sort — preuve d'équité vérifiable">
                   <svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" /></svg>
                   Tirage vérifiable · graine {{ data.game.draw_seed }}
@@ -71,13 +71,41 @@
             </div>
 
             <div v-else-if="tab === 'matches'" class="space-y-8">
-              <div v-for="group in matchGroups" :key="group.name">
-                <h3 class="mb-3 flex items-center gap-2 font-display text-lg font-extrabold"><span class="h-2 w-2 rounded-full bg-flame" />{{ group.name }}</h3>
-                <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                  <MatchCard v-for="m in group.matches" :key="m.id" :match="m" />
+              <!-- format tables convergentes : les rencontres sont les tables elles-mêmes -->
+              <template v-if="data.tables">
+                <div v-for="group in tableGroups" :key="group.name">
+                  <h3 class="mb-3 flex items-center gap-2 font-display text-lg font-extrabold"><span class="h-2 w-2 rounded-full bg-flame" />{{ group.name }}</h3>
+                  <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                    <div v-for="t in group.tables" :key="t.id" class="rounded-2xl border border-forest/10 bg-white p-4 shadow-soft">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-bold uppercase tracking-wide text-forest/50">{{ t.label }}</span>
+                        <span :class="['chip text-[10px]', t.status === 'finished' ? 'bg-forest text-lime' : 'bg-mint text-forest/60']">{{ t.status === 'finished' ? 'Terminée' : 'À jouer' }}</span>
+                      </div>
+                      <p v-if="t.scheduled_at" class="mt-1 flex items-center gap-1.5 text-xs font-bold text-flame">
+                        <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                        {{ formatDateTime(t.scheduled_at) }}
+                      </p>
+                      <p v-else class="mt-1 text-xs italic text-forest/40">horaire à venir</p>
+                      <div class="mt-2 flex flex-wrap gap-1.5">
+                        <span v-for="p in t.players" :key="p.id" :class="['rounded-full px-2.5 py-1 text-xs font-semibold', p.rank === 1 || p.rank === 2 ? 'bg-lime/30 text-forest ring-1 ring-lime' : 'bg-mint text-forest/70']">
+                          <span v-if="p.rank" class="mr-0.5 font-extrabold text-flame">{{ p.rank }}.</span>{{ p.name }}
+                        </span>
+                        <span v-if="!t.players.length" class="text-xs italic text-forest/40">qualifiés à déterminer</span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <EmptyState v-if="!matchGroups.length" text="Aucune rencontre programmée pour le moment." />
+                <EmptyState v-if="!tableGroups.length" text="Aucune table programmée pour le moment." />
+              </template>
+              <template v-else>
+                <div v-for="group in matchGroups" :key="group.name">
+                  <h3 class="mb-3 flex items-center gap-2 font-display text-lg font-extrabold"><span class="h-2 w-2 rounded-full bg-flame" />{{ group.name }}</h3>
+                  <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                    <MatchCard v-for="m in group.matches" :key="m.id" :match="m" />
+                  </div>
+                </div>
+                <EmptyState v-if="!matchGroups.length" text="Aucune rencontre programmée pour le moment." />
+              </template>
             </div>
 
             <div v-else-if="tab === 'participants'" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -112,7 +140,7 @@ import MatchCard from '../components/MatchCard.vue'
 import BracketView from '../components/BracketView.vue'
 import ConvergentBracket from '../components/ConvergentBracket.vue'
 import { api } from '../api'
-import { initials } from '../utils'
+import { initials, formatDateTime } from '../utils'
 
 const route = useRoute()
 const data = ref(null)
@@ -122,7 +150,14 @@ const tab = ref('pools')
 let timer
 
 const realMatches = computed(() => (data.value?.matches || []).filter((m) => !m.is_bye))
-const playedCount = computed(() => realMatches.value.filter((m) => m.status === 'finished').length)
+// format tables : les rencontres sont les tables — le compteur les prend en compte
+const allTables = computed(() => {
+  const tb = data.value?.tables
+  if (!tb) return []
+  return [...(tb.branches?.A || []).flat(), ...(tb.branches?.B || []).flat(), tb.final, tb.third].filter(Boolean)
+})
+const playedCount = computed(() => data.value?.tables ? allTables.value.filter((t) => t.status === 'finished').length : realMatches.value.filter((m) => m.status === 'finished').length)
+const totalCount = computed(() => data.value?.tables ? allTables.value.length : realMatches.value.length)
 const poolMatches = (poolId) => realMatches.value.filter((m) => m.pool_id === poolId)
 const matchGroups = computed(() => {
   const groups = new Map()
@@ -132,6 +167,22 @@ const matchGroups = computed(() => {
     groups.get(key).push(m)
   }
   return [...groups].map(([name, matches]) => ({ name, matches }))
+})
+
+// tables convergentes aplaties en groupes de progression pour l'onglet Rencontres
+const tableGroups = computed(() => {
+  const tb = data.value?.tables
+  if (!tb) return []
+  const maxRound = Math.max(...(tb.branches?.A || []).length, ...(tb.branches?.B || []).length, 1)
+  const groups = []
+  const labelOf = (round) => round >= maxRound ? 'Finales de branches' : `Tour ${round}`
+  for (let r = 0; r < maxRound; r++) {
+    const tables = [...(tb.branches?.A?.[r] || []), ...(tb.branches?.B?.[r] || [])].filter(Boolean)
+    if (tables.length) groups.push({ name: labelOf(r + 1), tables })
+  }
+  const central = [tb.final, tb.third].filter(Boolean)
+  if (central.length) groups.push({ name: 'Finale & petite finale', tables: central })
+  return groups
 })
 
 const tabs = computed(() => {

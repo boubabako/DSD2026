@@ -714,11 +714,52 @@ export async function publicRoutes(app) {
       else if (poolInfo) situation = 'pool'
       else if (mine.length) situation = 'in_progress'
 
-      const playedMatches = board.matches.filter((m) => !m.is_bye)
-      const doneMatches = playedMatches.filter((m) => ['finished', 'cancelled'].includes(m.status))
+      let totalCount = board.matches.filter((m) => !m.is_bye).length
+      let doneCount = board.matches.filter((m) => !m.is_bye && ['finished', 'cancelled'].includes(m.status)).length
       const next = mine
         .filter((m) => !m.is_bye && ['scheduled', 'live', 'postponed'].includes(m.status) && m.opponent)
         .sort((a, b) => new Date(a.scheduled_at || '9999') - new Date(b.scheduled_at || '9999'))[0] || null
+
+      // format tables convergentes : les rencontres du participant sont ses tables
+      let tablesMine = []
+      let nextTable = null
+      if (board.tables) {
+        const flat = [...(board.tables.branches?.A || []).flat(), ...(board.tables.branches?.B || []).flat(), board.tables.final, board.tables.third].filter(Boolean)
+        tablesMine = flat
+          .map((t) => {
+            const players = (t.players || []).map((p) => ({ name: p.name, rank: p.rank ?? null, advanced: p.advanced ?? null, me: p.id === pid }))
+            if (!players.some((p) => p.me)) return null
+            const meP = players.find((p) => p.me)
+            return { id: t.id, label: t.label, round: t.round, status: t.status, scheduled_at: t.scheduled_at, players, my_rank: meP.rank ?? null }
+          })
+          .filter(Boolean)
+          .sort((a, b) => (a.scheduled_at || '') < (b.scheduled_at || '') ? -1 : 1)
+        totalCount = flat.length
+        doneCount = flat.filter((t) => t.status === 'finished').length
+        if (tablesMine.length && situation === 'waiting') situation = 'in_progress'
+        // champion / finaliste / éliminé selon mes rangs aux tables
+        const myFinished = tablesMine.filter((t) => t.status === 'finished')
+        if (myFinished.length && !game.forfeited) {
+          const finalTable = board.tables.final
+          if (finalTable?.status === 'finished' && tablesMine.some((t) => t.id === finalTable.id)) {
+            const meFinal = finalTable.players?.find((p) => p.id === pid)
+            if (meFinal?.rank === 1) situation = 'champion'
+            else if (meFinal?.rank === 2) situation = 'finalist'
+          } else {
+            // éliminé si ma table la plus avancée est terminée avec un rang > 2 et aucune table suivante ne m'attend
+            const lastFinished = myFinished[myFinished.length - 1]
+            const hasLaterTable = tablesMine.some((t) => t.status !== 'finished' || (t.round || 0) > (lastFinished.round || 0) && t.id !== lastFinished.id)
+            if (lastFinished.my_rank && lastFinished.my_rank > 2 && !hasLaterTable && situation === 'in_progress') situation = 'eliminated'
+          }
+        }
+        const nt = tablesMine.filter((t) => t.status !== 'finished').sort((a, b) => new Date(a.scheduled_at || '9999') - new Date(b.scheduled_at || '9999'))[0]
+        if (nt) {
+          nextTable = {
+            id: nt.id, label: nt.label, scheduled_at: nt.scheduled_at,
+            opponents: nt.players.filter((p) => !p.me).map((p) => p.name).filter(Boolean)
+          }
+        }
+      }
 
       games.push({
         id: game.id, slug: game.slug, name: game.name, icon: game.icon,
@@ -729,8 +770,10 @@ export async function publicRoutes(app) {
         ejected: !!game.ejected,
         draw_started: game.draw_status !== 'none',
         matches: mine,
+        tables: tablesMine.length ? tablesMine : undefined,
         next_match: next,
-        progress: { total: playedMatches.length, done: doneMatches.length },
+        next_table: nextTable,
+        progress: { total: totalCount, done: doneCount },
         podium: board.podium
       })
     }
@@ -826,7 +869,28 @@ export async function publicRoutes(app) {
   app.put('/registration/invisibility/preferences', strictLimit, async (request) => {
     await assertInvisibilityVisible()
     const pid = participantFromRequest(request)
+    // retardataires : leurs préférences vivent dans la vague, pas dans la boucle principale
+    const { lateMemberOf } = await import('../services/latewave.js')
+    const lm = await lateMemberOf(pool, pid)
+    if (lm) {
+      await pool.query(
+        'UPDATE invisibility_late_members SET clothing_size = $2, shoe_size = $3, wishlist = $4 WHERE id = $1',
+        [lm.id, String(request.body?.clothingSize || '').slice(0, 20), String(request.body?.shoeSize || '').slice(0, 10), String(request.body?.wishlist || '').slice(0, 1000)]
+      )
+      return myInvisibility(pool, pid)
+    }
     await updatePreferences(pool, pid, request.body)
+    return myInvisibility(pool, pid)
+  })
+
+  // retardataires : acceptation obligatoire (téléphone + préférences + engagement) avant le tirage dans l'urne
+  app.post('/registration/invisibility/late-accept', strictLimit, async (request) => {
+    await assertInvisibilityVisible()
+    const pid = participantFromRequest(request)
+    await tx(async (db) => {
+      const { acceptLateWave } = await import('../services/latewave.js')
+      await acceptLateWave(db, pid, request.body)
+    })
     return myInvisibility(pool, pid)
   })
 

@@ -49,8 +49,8 @@ export function roundDays(roundCount, daysCount) {
 // Retourne le nombre d'éléments programmés.
 export async function autoScheduleGame(db, game, settings) {
   const holidays = (settings.schedule_holidays || '').split(',').map((s) => s.trim()).filter(Boolean)
-  const normalSlots = (settings.schedule_day_slots || '12:30,16:30,17:15,18:00,18:45').split(',').map((s) => s.trim())
-  const thursdaySlots = (settings.schedule_thursday_slots || '10:00,10:45,11:30').split(',').map((s) => s.trim())
+  const normalSlots = (settings.schedule_day_slots || '12:00,13:00,16:00').split(',').map((s) => s.trim())
+  const thursdaySlots = (settings.schedule_thursday_slots || '12:00,13:00').split(',').map((s) => s.trim())
   const start = (settings.competition_start || '2026-12-21').slice(0, 10)
   const end = (settings.competition_end || settings.final_date || '2026-12-30').slice(0, 10)
   const days = parseDays(start, end, holidays)

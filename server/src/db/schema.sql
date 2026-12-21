@@ -307,6 +307,33 @@ CREATE TABLE IF NOT EXISTS invisibility_participants (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Vagues de retardataires du jeu d'invisibilite : chaines circulaires independantes,
+-- creees manuellement par l'admin apres la cloture. AUCUN lien avec la boucle
+-- principale du tirage au sort — les deux systemes ne se melangent jamais.
+CREATE TABLE IF NOT EXISTS invisibility_late_waves (
+  id SERIAL PRIMARY KEY,
+  created_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS invisibility_late_members (
+  id SERIAL PRIMARY KEY,
+  wave_id INTEGER NOT NULL REFERENCES invisibility_late_waves(id) ON DELETE CASCADE,
+  participant_id INTEGER NOT NULL UNIQUE REFERENCES participants(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  target_participant_id INTEGER REFERENCES participants(id),
+  clothing_size TEXT NOT NULL DEFAULT '',
+  shoe_size TEXT NOT NULL DEFAULT '',
+  wishlist TEXT NOT NULL DEFAULT '',
+  temp_password TEXT NOT NULL DEFAULT '',
+  accepted_at TIMESTAMPTZ,
+  revealed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_late_members_wave ON invisibility_late_members(wave_id);
+-- migration : la colonne existe sur les nouvelles installations ; ALTER idempotent pour les anciennes
+ALTER TABLE invisibility_late_members ADD COLUMN IF NOT EXISTS temp_password TEXT NOT NULL DEFAULT '';
+
 -- ============================================================
 -- VOLET MATCH DE FOOTBALL DSD vs DPEX — independant du moteur de tournoi
 -- ============================================================

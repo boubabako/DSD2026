@@ -115,18 +115,23 @@ export async function deliver(id) {
   const email = rows[0]
   if (!email || email.status === 'sent') return
   const settings = await getSettings()
-  // quotas Resend : si la journée (ou le mois) est pleine, l'e-mail reste en file pour demain
+  // quotas Resend : si la journée (ou le mois) est pleine — bascule immédiate sur le SMTP
+  // de secours (Zoho par ex.) s'il est configuré, sinon l'e-mail reste en file pour demain
+  let resendBlocked = false
   if (settings.resend_api_key) {
     const quota = await quotaUsage()
     if (quota.sent_today >= DAILY_LIMIT || quota.sent_month >= MONTHLY_LIMIT) {
-      await pool.query("UPDATE email_logs SET status = 'deferred', error = 'quota journalier/mensuel Resend atteint — renvoi automatique' WHERE id = $1 AND status = 'pending'", [id])
-      return 'deferred'
+      if (buildTransporter(settings)) resendBlocked = true
+      else {
+        await pool.query("UPDATE email_logs SET status = 'deferred', error = 'quota journalier/mensuel Resend atteint — renvoi automatique' WHERE id = $1 AND status = 'pending'", [id])
+        return 'deferred'
+      }
     }
   }
   const from = settings.resend_from || settings.smtp_from || 'TORONTO GAME 2026 <no-reply@jaguarsunsa.com>'
   try {
-    if (settings.resend_api_key) {
-      // priorité à Resend si la clé est configurée
+    if (settings.resend_api_key && !resendBlocked) {
+      // priorité à Resend si la clé est configurée — sauf quota atteint (repli SMTP)
       await resendSend(settings.resend_api_key, { from, to: email.recipient, subject: email.subject, text: email.body })
     } else {
       const transport = buildTransporter(settings)
@@ -142,6 +147,15 @@ export async function deliver(id) {
     // si Resend signale un dépassement de quota, on remet en file au lieu de perdre l'e-mail
     const msg = String(err.message || err)
     if (/quota|rate.?limit|too many|429/i.test(msg)) {
+      // repli SMTP immediat si configure (Zoho ou autre) � sinon differ� a demain
+      const fallback = buildTransporter(settings)
+      if (fallback && settings.resend_api_key) {
+        try {
+          await fallback.sendMail({ from: settings.smtp_from || from, to: email.recipient, subject: email.subject, text: email.body })
+          await pool.query("UPDATE email_logs SET status = 'sent', sent_at = NOW(), error = 'envoy� via SMTP de secours (quota Resend)' WHERE id = $1", [id])
+          return 'sent'
+        } catch { /* le SMTP de secours a aussi �chou� � diff�r� */ }
+      }
       await pool.query("UPDATE email_logs SET status = 'deferred', error = $2 WHERE id = $1", [id, msg.slice(0, 300)])
       return 'deferred'
     }
@@ -154,7 +168,10 @@ export async function deliverPending(limit = 20) {
   // les e-mails différés pour quota redeviennent candidats (le quota journalier a pu se réinitialiser)
   await pool.query("UPDATE email_logs SET status = 'pending' WHERE status = 'deferred'")
   const quota = await quotaUsage()
-  const budget = Math.max(0, Math.min(DAILY_LIMIT - quota.sent_today, MONTHLY_LIMIT - quota.sent_month, limit))
+  const settings = await getSettings()
+  const smtpFallback = !!buildTransporter(settings)
+  let budget = Math.max(0, Math.min(DAILY_LIMIT - quota.sent_today, MONTHLY_LIMIT - quota.sent_month, limit))
+  if (!budget && smtpFallback) budget = limit // le SMTP de secours prend le relais du quota Resend
   if (!budget) return 0
   const { rows } = await pool.query('SELECT id FROM email_logs WHERE status = $1 ORDER BY priority, id LIMIT $2', ['pending', budget])
   for (const row of rows) {
@@ -769,4 +786,43 @@ export async function mailDuoExcluded(participant, gameName, db = pool) {
       `Votre inscription aux autres jeux et activités des festivités reste bien sûr valable. Rapprochez-vous du commissaire si vous pensez qu’il s’agit d’une erreur.`
     ], settings)
   }, db)
+}
+
+// invitation au jeu d'invisibilite envoyee aux comptes crees par l'admin � texte neutre,
+// aucune mention de retardataire : la personne decouvre simplement le jeu
+export async function mailLateWaveWelcome(participant, tempPassword, db = pool) {
+  const settings = await getSettings(db)
+  const lines = [
+    `Bonjour ${participant.first_name},`,
+    ``
+  ]
+  lines.push(
+    `Vous êtes invité(e) à participer au jeu d'invisibilité des festivités de fin d'année ! Le principe : offrir anonymement un cadeau à un collègue — et en recevoir un d'un collègue mystère.`,
+    ``
+  )
+  if (tempPassword) {
+    lines.push(
+      `Connectez-vous à la plateforme avec :`,
+      ``,
+      `    E-mail : ${participant.email}`,
+      `    Mot de passe temporaire : ${tempPassword}`,
+      ``,
+      `À la première connexion, la plateforme vous demandera de choisir un nouveau mot de passe.`
+    )
+  } else {
+    lines.push(`Connectez-vous à la plateforme avec votre adresse e-mail (${participant.email}) et votre mot de passe habituel.`)
+  }
+  lines.push(
+    ``,
+    `Dans votre espace personnel, complétez le formulaire du jeu d'invisibilité puis tirez votre invisible dans l'urne pour découvrir à qui vous offrirez un cadeau !`,
+    ``,
+    `Les cadeaux seront remis lors de la grande finale. Gardez bien le mystère !`
+  )
+  await queueEmail({
+    to: participant.email,
+    type: 'info',
+    priority: 2,
+    subject: `Tirez votre invisible — ${settings.event_title || 'Festivités TORONTO 2026'}`,
+    body: template('Jeu d’invisibilité', lines, settings)
+  })
 }

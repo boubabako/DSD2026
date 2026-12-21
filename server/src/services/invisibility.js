@@ -415,7 +415,24 @@ export async function myInvisibility(db, participantId) {
   const eligible = true
   const { rows: [{ n: registeredCount }] } = await db.query('SELECT COUNT(*)::int AS n FROM invisibility_participants')
   const out = { state, eligible, registeredCount, registered: !!reg, drawReady: false, revealed: false, receiver: null, preferences: null }
-  if (!reg) return out
+  if (!reg) {
+    // retardataire ? cha�ne ind�pendante � m�me exp�rience urne, pas de fen�tre de r�v�lation
+    const { lateMemberOf, lateReceiverInfo } = await import('./latewave.js')
+    const lm = await lateMemberOf(db, participantId)
+    if (!lm) return out
+    out.registered = true
+    out.lateMember = true
+    out.mustAccept = !lm.accepted_at
+    out.drawReady = !!lm.accepted_at
+    out.hasAssignment = true
+    out.preferences = { clothingSize: lm.clothing_size, shoeSize: lm.shoe_size, wishlist: lm.wishlist }
+    if (lm.revealed_at && lm.accepted_at) {
+      out.revealed = true
+      out.revealedAt = lm.revealed_at
+      out.receiver = await lateReceiverInfo(db, lm.target_participant_id)
+    }
+    return out
+  }
   out.preferences = { clothingSize: reg.clothing_size, shoeSize: reg.shoe_size, wishlist: reg.wishlist }
   const { batch, receiverEmail } = await assignmentFor(db, me.email)
   out.drawReady = !!batch
@@ -434,7 +451,19 @@ export async function revealInvisible(db, participantId) {
   const state = invisibilityState(settings)
   const me = await participantEmail(db, participantId)
   const { rows: [reg] } = await db.query('SELECT id, revealed_at FROM invisibility_participants WHERE participant_id = $1', [participantId])
-  if (!reg) throw new HttpError(403, 'Inscris-toi d’abord au jeu d’invisibilité.')
+  if (!reg) {
+    // retardataire : acceptation obligatoire puis revelation immediate — pas de fenetre
+    const { lateMemberOf, lateReceiverInfo } = await import('./latewave.js')
+    const lm = await lateMemberOf(db, participantId)
+    if (!lm) throw new HttpError(403, 'Inscris-toi d’abord au jeu d’invisibilité.')
+    if (!lm.accepted_at) throw new HttpError(403, 'Complétez d’abord le formulaire d’inscription au jeu d’invisibilité.')
+    let firstRevealLate = false
+    if (!lm.revealed_at) {
+      const { rowCount } = await db.query('UPDATE invisibility_late_members SET revealed_at = NOW() WHERE id = $1 AND revealed_at IS NULL', [lm.id])
+      firstRevealLate = rowCount === 1
+    }
+    return { receiver: await lateReceiverInfo(db, lm.target_participant_id), alreadyRevealed: !firstRevealLate }
+  }
   const { batch, receiverEmail } = await assignmentFor(db, me.email)
   if (!batch) throw new HttpError(409, 'Le tirage n’a pas encore été effectué. Reviens un peu plus tard !')
   if (!receiverEmail) throw new HttpError(409, 'Aucune correspondance ne t’a été attribuée (ajout à la liste après le tirage). Rapproche-toi de l’administration.')

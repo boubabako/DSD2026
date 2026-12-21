@@ -52,6 +52,42 @@
       </template>
 
       <!-- Inscrit : en attente du tirage -->
+      <!-- Retardataire : acceptation obligatoire AVANT l'accès à l'urne -->
+      <div v-else-if="inv && inv.registered && inv.mustAccept" class="animate-pop">
+        <div class="rounded-3xl border-2 border-flame/40 bg-flame-100/40 p-5">
+          <p class="font-display text-xl font-extrabold text-forest">Bienvenue dans le jeu d'invisibilité !</p>
+          <p class="mt-1 text-sm text-forest/60">L'organisation vous a inscrit(e) : complétez ce formulaire une fois pour débloquer l'urne et tirer votre invisible.</p>
+          <form class="mt-4 grid gap-3 sm:grid-cols-2" @submit.prevent="acceptLate">
+            <div class="sm:col-span-2">
+              <label class="text-xs font-bold uppercase tracking-wide text-forest/50">Votre numéro de téléphone *</label>
+              <input v-model="acceptForm.phone" class="input mt-1" placeholder="0700000000" required maxlength="15" />
+            </div>
+            <div>
+              <label class="text-xs font-bold uppercase tracking-wide text-forest/50">Taille de vêtement</label>
+              <input v-model="acceptForm.clothingSize" class="input mt-1" placeholder="L, XL…" maxlength="10" />
+            </div>
+            <div>
+              <label class="text-xs font-bold uppercase tracking-wide text-forest/50">Pointure</label>
+              <input v-model="acceptForm.shoeSize" class="input mt-1" placeholder="42…" maxlength="10" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="text-xs font-bold uppercase tracking-wide text-forest/50">Vos envies de cadeaux</label>
+              <textarea v-model="acceptForm.wishlist" class="input mt-1" rows="2" placeholder="Un livre, un accessoire, une gourmandise…" maxlength="500" />
+              <p class="mt-1 text-[11px] text-forest/40">Visibles uniquement par la personne qui vous gâtera.</p>
+            </div>
+            <label class="flex cursor-pointer items-start gap-3 rounded-2xl border-2 border-forest/10 bg-white p-3 sm:col-span-2" :class="acceptForm.accept ? '!border-lime' : ''">
+              <input v-model="acceptForm.accept" type="checkbox" class="mt-0.5 h-5 w-5 accent-[#003B20]" />
+              <span class="text-sm font-semibold text-forest/80">J'accepte de participer au jeu d'invisibilité : je m'engage à offrir un cadeau à la personne que je tirerai, et à garder le secret !</span>
+            </label>
+            <div class="sm:col-span-2">
+              <button type="submit" class="btn-flame w-full" :disabled="acceptBusy || !acceptForm.accept || !acceptForm.phone">
+                {{ acceptBusy ? 'Validation…' : 'Valider et accéder à l’urne →' }}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+
       <div v-else-if="inv && inv.registered && !inv.drawReady" class="rounded-2xl bg-mint p-4">
         <div class="flex items-center gap-3 text-sm text-forest/60">
           <span class="flex gap-1">
@@ -182,6 +218,20 @@ const confetti = ref(false)
 const prefsOpen = ref(false)
 const prefsBusy = ref(false)
 const prefs = reactive({ clothingSize: '', shoeSize: '', wishlist: '' })
+const acceptBusy = ref(false)
+const acceptForm = reactive({ phone: '', clothingSize: '', shoeSize: '', wishlist: '', accept: false })
+
+async function acceptLate() {
+  acceptBusy.value = true
+  try {
+    inv.value = await api.post('/registration/invisibility/late-accept', { ...acceptForm }, { token: participantAuth.token })
+    toast('Inscription validée — à vous l’urne !')
+  } catch (err) {
+    toast(err.message, 'error')
+  } finally {
+    acceptBusy.value = false
+  }
+}
 
 // urne canvas
 const wrapEl = ref(null)

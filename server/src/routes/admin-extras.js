@@ -207,6 +207,38 @@ export async function adminExtrasRoutes(app, { actor }) {
     return result
   })
 
+  // ---------------------------------------------------------------------------
+  // Vagues de retardataires du jeu d'invisibilité — chaînes circulaires indépendantes.
+  // Jamais de mélange avec la boucle principale : les membres du tirage au sort
+  // sont bloqués, les comptes existants sont réutilisés, les nouveaux reçoivent
+  // un mot de passe temporaire avec changement obligatoire.
+  // ---------------------------------------------------------------------------
+  app.post('/invisibility/late-waves', async (request) => {
+    const members = request.body?.members
+    const result = await tx(async (db) => {
+      const { createLateWave } = await import('../services/latewave.js')
+      return createLateWave(db, members, actor(request))
+    })
+    // e-mails de bienvenue : mot de passe temporaire pour les nouveaux comptes
+    const { mailLateWaveWelcome } = await import('../services/mailer.js')
+    for (const m of result.members) {
+      await mailLateWaveWelcome({ email: m.email, first_name: m.firstName }, m.tempPassword)
+    }
+    return result
+  })
+
+  app.get('/invisibility/late-waves', async () => {
+    const { listLateWaves } = await import('../services/latewave.js')
+    return listLateWaves(pool)
+  })
+
+  app.delete('/invisibility/late-waves/:id', async (request) => {
+    return tx(async (db) => {
+      const { deleteLateWave } = await import('../services/latewave.js')
+      return deleteLateWave(db, Number(request.params.id), actor(request))
+    })
+  })
+
   // rapport de conformité des formats après la deadline : participants « hors format » + proposition de structure
   app.get('/format-report', async () => {
     const { formatReport } = await import('../services/formats.js')

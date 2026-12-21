@@ -60,8 +60,8 @@ export const DEFAULT_SETTINGS = {
   invisibility_reveal_close: '2026-12-30T23:59:00.000Z',
   // Programmation automatique des confrontations (édition 2026)
   competition_end: '2026-12-30',
-  schedule_day_slots: '12:30,16:30,17:15,18:00,18:45',
-  schedule_thursday_slots: '10:00,10:45,11:30',
+  schedule_day_slots: '12:00,13:00,16:00',
+  schedule_thursday_slots: '12:00,13:00',
   schedule_holidays: '2026-12-25'
 }
 
@@ -77,6 +77,35 @@ export async function initDb() {
   await pool.query(`UPDATE settings SET value = '2026-12-18T23:59:00.000Z' WHERE key = 'registration_deadline' AND value = '2026-12-14T23:59:00.000Z'`)
   await pool.query(`UPDATE settings SET value = '2026-12-21T08:00:00.000Z' WHERE key = 'competition_start' AND value = '2026-12-17T08:00:00.000Z'`)
   await pool.query(`UPDATE settings SET value = '2026-12-18T23:59:00.000Z' WHERE key = 'invisibility_deadline' AND value = '2026-12-29T23:59:00.000Z'`)
+
+  // nouveaux créneaux 2026 (12h-14h / 16h-17h, demi-journées 12h-14h) : migration unique.
+  // Les compositions de tirage ne sont JAMAIS touchées — seuls les horaires des
+  // confrontations non jouées sont régénérés sur les nouveaux créneaux.
+  const { rows: [slotVersion] } = await pool.query("SELECT value FROM settings WHERE key = 'schedule_slots_version'")
+  if (!slotVersion || slotVersion.value !== '2') {
+    await pool.query("UPDATE settings SET value = '12:00,13:00,16:00' WHERE key = 'schedule_day_slots'")
+    await pool.query("UPDATE settings SET value = '12:00,13:00' WHERE key = 'schedule_thursday_slots'")
+    await pool.query("INSERT INTO settings(key, value) VALUES ('schedule_slots_version', '2') ON CONFLICT (key) DO UPDATE SET value = '2'")
+    // reprogrammation : on ne vide que les rencontres non terminées et sans résultat
+    const { rowCount: wipedM } = await pool.query(
+      `UPDATE matches SET scheduled_at = NULL WHERE status != 'finished'
+       AND id NOT IN (SELECT match_id FROM match_results)`
+    )
+    const { rowCount: wipedT } = await pool.query(
+      "UPDATE game_tables SET scheduled_at = NULL WHERE status != 'finished'"
+    )
+    if (wipedM + wipedT > 0) {
+      const { autoScheduleGame } = await import('../services/autosched.js')
+      const { getSettings } = await import('../utils/helpers.js')
+      const settings = await getSettings()
+      const { rows: published } = await pool.query("SELECT * FROM games WHERE draw_status = 'published'")
+      for (const g of published) {
+        const { tx } = await import('../db.js')
+        await tx((db) => autoScheduleGame(db, g, settings))
+      }
+      console.log(`[init] créneaux v2 : ${wipedM} match(s) et ${wipedT} table(s) reprogrammés (12h/13h/16h)`)
+    }
+  }
 
   // les deux rencontres de football (hommes / femmes) existent toujours
   for (const sex of ['H', 'F']) {

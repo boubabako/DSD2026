@@ -92,7 +92,8 @@
           <div class="relative mt-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p class="font-display text-2xl font-extrabold sm:text-3xl">
-                vous <span class="text-lime">vs</span> {{ nextMatch.opponent?.name || 'adversaire à déterminer' }}
+                <template v-if="nextMatch.is_table">{{ nextMatch.label }} <span class="text-lime">avec</span> {{ nextMatch.opponents?.length ? nextMatch.opponents.join(', ') : 'colistiers à déterminer' }}</template>
+                <template v-else>vous <span class="text-lime">vs</span> {{ nextMatch.opponent?.name || 'adversaire à déterminer' }}</template>
               </p>
               <p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-white/70">
                 <span class="chip bg-white/10 py-1 text-lime"><GameIcon :name="nextMatch.game_icon" cls="h-4 w-4" />{{ nextMatch.game_name }}</span>
@@ -220,8 +221,33 @@
 
                   <!-- Mes rencontres : historique animé -->
                   <div :class="g.pool ? '' : 'lg:col-span-2'">
-                    <h4 class="font-display font-extrabold">Historique de mes rencontres <span class="text-xs font-semibold text-forest/40">({{ g.matches.filter((m) => !m.is_bye).length }})</span></h4>
-                    <div class="relative mt-4 max-h-[26rem] space-y-3 overflow-y-auto pr-2 scrollbar-thin">
+                    <!-- format tables : mes tables avec dates, colistiers et rangs -->
+                    <template v-if="g.tables?.length">
+                      <h4 class="font-display font-extrabold">Mes tables <span class="text-xs font-semibold text-forest/40">({{ g.tables.length }})</span></h4>
+                      <div class="mt-4 space-y-3">
+                        <div v-for="(t, ti) in g.tables" :key="t.id" class="animate-pop rounded-2xl border-2 bg-white p-4" :class="t.status === 'finished' ? 'border-forest/15' : 'border-lime/60'" :style="{ animationDelay: `${ti * 90}ms` }">
+                          <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="text-xs font-bold uppercase tracking-wide text-forest/50">{{ t.label }}</span>
+                            <span v-if="t.scheduled_at" class="flex items-center gap-1 text-xs font-bold text-flame">
+                              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                              {{ formatDateTime(t.scheduled_at) }}
+                            </span>
+                            <span v-else class="text-xs italic text-forest/40">horaire à venir</span>
+                          </div>
+                          <div class="mt-2 flex flex-wrap gap-1.5">
+                            <span v-for="p in t.players" :key="p.name" :class="['rounded-full px-2.5 py-1 text-xs font-semibold', p.me ? 'bg-forest text-lime ring-2 ring-lime' : p.rank === 1 || p.rank === 2 ? 'bg-lime/30 text-forest' : 'bg-mint text-forest/70']">
+                              <span v-if="p.rank" class="mr-0.5 font-extrabold text-flame">{{ p.rank }}.</span>{{ p.me ? 'VOUS' : p.name }}
+                            </span>
+                          </div>
+                          <p v-if="t.status === 'finished' && t.my_rank" class="mt-2 text-xs font-bold" :class="t.my_rank <= 2 ? 'text-forest' : 'text-red-500'">
+                            {{ t.my_rank <= 2 ? `✓ Qualifié (${t.my_rank}${t.my_rank === 1 ? 'er' : 'e'}) — les 2 premiers avancent` : `Éliminé (${t.my_rank}e) — seuls les 2 premiers avancent` }}
+                          </p>
+                          <p v-else-if="t.status !== 'finished'" class="mt-2 text-xs font-semibold text-forest/40">les 2 premiers de la table avancent au tour suivant</p>
+                        </div>
+                      </div>
+                    </template>
+                    <h4 v-if="!g.tables?.length" class="font-display font-extrabold">Historique de mes rencontres <span class="text-xs font-semibold text-forest/40">({{ g.matches.filter((m) => !m.is_bye).length }})</span></h4>
+                    <div v-if="!g.tables?.length" class="relative mt-4 max-h-[26rem] space-y-3 overflow-y-auto pr-2 scrollbar-thin">
                       <span class="absolute bottom-2 left-[1.35rem] top-2 w-0.5 rounded-full bg-gradient-to-b from-lime via-forest/20 to-flame/40" aria-hidden="true" />
                       <div
                         v-for="(m, mi) in g.matches.filter((x) => !x.is_bye)"
@@ -460,10 +486,13 @@ const statCards = computed(() => [
 
 const nextMatch = computed(() => {
   if (!data.value) return null
-  const all = data.value.games
+  const matches = data.value.games
     .map((g) => (g.next_match ? { ...g.next_match, game_name: g.name, game_icon: g.icon } : null))
     .filter(Boolean)
-    .sort((a, b) => new Date(a.scheduled_at || '9999') - new Date(b.scheduled_at || '9999'))
+  const tables = data.value.games
+    .map((g) => (g.next_table ? { ...g.next_table, game_name: g.name, game_icon: g.icon, is_table: true } : null))
+    .filter(Boolean)
+  const all = [...matches, ...tables].sort((a, b) => new Date(a.scheduled_at || '9999') - new Date(b.scheduled_at || '9999'))
   return all[0] || null
 })
 

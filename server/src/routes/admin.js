@@ -863,6 +863,39 @@ export async function adminRoutes(app) {
     return { emails: rows, stats: Object.fromEntries(stats.map((s) => [s.status, s.count])), quota: await quotaUsage() }
   })
 
+  // annulation d'e-mails en attente/différés — ils ne partiront jamais
+  app.post('/emails/cancel', async (request) => {
+    const ids = (request.body?.ids || []).map(Number).filter(Boolean)
+    if (!ids.length) throw new HttpError(400, 'Sélectionnez au moins un e-mail')
+    const { rowCount } = await pool.query(
+      "UPDATE email_logs SET status = 'cancelled', error = 'annulé par l’administration' WHERE id = ANY($1::int[]) AND status IN ('pending', 'deferred')",
+      [ids]
+    )
+    await audit(actor(request), 'emails.cancel', 'email_log', null, { ids, cancelled: rowCount })
+    return { ok: true, cancelled: rowCount }
+  })
+
+  // remise en file d'un e-mail annulé ou échoué
+  app.post('/emails/requeue', async (request) => {
+    const ids = (request.body?.ids || []).map(Number).filter(Boolean)
+    if (!ids.length) throw new HttpError(400, 'Sélectionnez au moins un e-mail')
+    const { rowCount } = await pool.query(
+      "UPDATE email_logs SET status = 'pending', error = NULL WHERE id = ANY($1::int[]) AND status IN ('cancelled', 'failed')",
+      [ids]
+    )
+    await audit(actor(request), 'emails.requeue', 'email_log', null, { ids, requeued: rowCount })
+    return { ok: true, requeued: rowCount }
+  })
+
+  // suppression définitive de lignes du journal
+  app.post('/emails/delete', async (request) => {
+    const ids = (request.body?.ids || []).map(Number).filter(Boolean)
+    if (!ids.length) throw new HttpError(400, 'Sélectionnez au moins un e-mail')
+    const { rowCount } = await pool.query('DELETE FROM email_logs WHERE id = ANY($1::int[])', [ids])
+    await audit(actor(request), 'emails.delete', 'email_log', null, { ids, deleted: rowCount })
+    return { ok: true, deleted: rowCount }
+  })
+
   app.post('/emails/test', async (request) => {
     const to = normalizeEmail(request.body?.to)
     if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) throw new HttpError(400, 'Adresse e-mail invalide')

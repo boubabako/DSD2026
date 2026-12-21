@@ -192,12 +192,16 @@
         </div>
       </div>
 
+      <!-- Retardataires : chaînes circulaires indépendantes du tirage principal -->
+      <LateWaveAdmin class="mt-8" />
+
     </template>
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import LateWaveAdmin from '../../components/LateWaveAdmin.vue'
 import { api } from '../../api'
 import { toast, uiConfirm } from '../../store'
 import { formatDateTime } from '../../utils'
