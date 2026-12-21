@@ -13,10 +13,10 @@ import { adminExtrasRoutes } from './admin-extras.js'
 
 const COOKIE = 'dsd_admin'
 const STATUSES = ['scheduled', 'live', 'finished', 'postponed', 'cancelled']
-const EDITABLE_SETTINGS = ['event_title', 'event_tagline', 'event_intro', 'final_date', 'final_location', 'registration_deadline', 'registrations_closed', 'draw_publication_date', 'competition_start', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_from', 'smtp_enabled', 'resend_api_key', 'resend_from',
+const EDITABLE_SETTINGS = ['event_title', 'event_tagline', 'event_intro', 'final_date', 'final_location', 'registration_deadline', 'registrations_closed', 'draw_publication_date', 'competition_start', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_from', 'smtp_enabled', 'resend_api_key', 'resend_from', 'brevo_api_key',
   'football_deadline', 'football_closed', 'football_match_date', 'football_location',
   'invisibility_enabled', 'invisibility_deadline', 'invisibility_closed', 'invisibility_gift_date', 'invisibility_reveal_open', 'invisibility_reveal_close']
-const SECRET_SETTINGS = ['smtp_pass', 'resend_api_key']
+const SECRET_SETTINGS = ['smtp_pass', 'resend_api_key', 'brevo_api_key']
 const maskSecrets = (settings) => {
   for (const k of SECRET_SETTINGS) settings[k] = settings[k] ? '••••••••' : ''
   return settings

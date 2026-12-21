@@ -38,6 +38,51 @@ function resendSend(apiKey, { from, to, subject, text }) {
 let transporter = null
 let transporterKey = ''
 
+
+// Envoi via l'API Brevo (ex-Sendinblue) en HTTPS — offre gratuite 300 e-mails/jour.
+// Contrairement au SMTP, le HTTPS n'est jamais bloqué par les hébergeurs :
+// c'est le secours idéal quand Render gratuit interdit les ports 25/465/587.
+function parseFrom(from) {
+  const match = String(from).match(/^\s*(?:"?([^"<]*)"?\s*)?<([^>]+)>\s*$/)
+  if (match) return { name: (match[1] || '').trim() || undefined, email: match[2].trim() }
+  return { email: String(from).trim() }
+}
+
+function brevoSend(apiKey, { from, to, subject, text }) {
+  return new Promise((resolve, reject) => {
+    const body = JSON.stringify({
+      sender: parseFrom(from),
+      to: [{ email: to }],
+      subject,
+      textContent: text
+    })
+    const req = https.request(
+      {
+        hostname: 'api.brevo.com',
+        path: '/v3/smtp/email',
+        method: 'POST',
+        headers: {
+          'api-key': apiKey,
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(body)
+        },
+        timeout: 15000
+      },
+      (res) => {
+        let data = ''
+        res.on('data', (chunk) => { data += chunk })
+        res.on('end', () => {
+          if (res.statusCode >= 200 && res.statusCode < 300) resolve(JSON.parse(data || '{}'))
+          else reject(new Error(`Brevo ${res.statusCode}: ${data.slice(0, 200)}`))
+        })
+      }
+    )
+    req.on('timeout', () => { req.destroy(new Error('Brevo : délai dépassé')) })
+    req.on('error', reject)
+    req.end(body)
+  })
+}
+
 export function buildTransporter(settings) {
   const key = [settings.smtp_host, settings.smtp_port, settings.smtp_user, settings.smtp_enabled].join('|')
   if (key === transporterKey) return transporter
@@ -115,53 +160,54 @@ export async function deliver(id) {
   const email = rows[0]
   if (!email || email.status === 'sent') return
   const settings = await getSettings()
-  // quotas Resend : si la journée (ou le mois) est pleine — bascule immédiate sur le SMTP
-  // de secours (Zoho par ex.) s'il est configuré, sinon l'e-mail reste en file pour demain
-  let resendBlocked = false
+  const from = settings.resend_from || settings.smtp_from || 'TORONTO GAME 2026 <no-reply@jaguarsunsa.com>'
+
+  // chaîne de secours : Resend (prioritaire) → Brevo en HTTPS (jamais bloqué par l'hébergeur,
+  // contrairement aux ports SMTP que Render gratuit interdit) → SMTP classique → mise en attente.
+  // Aucun e-mail n'est perdu tant qu'un canal reste disponible.
+  let resendQuotaFull = false
   if (settings.resend_api_key) {
     const quota = await quotaUsage()
-    if (quota.sent_today >= DAILY_LIMIT || quota.sent_month >= MONTHLY_LIMIT) {
-      if (buildTransporter(settings)) resendBlocked = true
-      else {
-        await pool.query("UPDATE email_logs SET status = 'deferred', error = 'quota journalier/mensuel Resend atteint — renvoi automatique' WHERE id = $1 AND status = 'pending'", [id])
-        return 'deferred'
-      }
+    resendQuotaFull = quota.sent_today >= DAILY_LIMIT || quota.sent_month >= MONTHLY_LIMIT
+  }
+  const channels = []
+  if (settings.resend_api_key && !resendQuotaFull) {
+    channels.push(['resend', () => resendSend(settings.resend_api_key, { from, to: email.recipient, subject: email.subject, text: email.body })])
+  }
+  if (settings.brevo_api_key) {
+    // Brevo : API HTTPS — le seul secours possible quand l'hébergeur bloque les ports SMTP
+    const brevoFrom = settings.smtp_from || from
+    channels.push(['brevo', () => brevoSend(settings.brevo_api_key, { from: brevoFrom, to: email.recipient, subject: email.subject, text: email.body })])
+  }
+  const transport = buildTransporter(settings)
+  if (transport) {
+    channels.push(['smtp', () => transport.sendMail({ from: settings.smtp_from || from, to: email.recipient, subject: email.subject, text: email.body })])
+  }
+  if (!channels.length) {
+    await pool.query("UPDATE email_logs SET status = 'simulated', sent_at = NOW() WHERE id = $1", [id])
+    return 'simulated'
+  }
+  let lastError = ''
+  let quotaSeen = resendQuotaFull
+  for (const [name, send] of channels) {
+    try {
+      await send()
+      const note = name === 'resend' ? null : `envoyé via ${name} (secours)`
+      await pool.query("UPDATE email_logs SET status = 'sent', sent_at = NOW(), error = $2 WHERE id = $1", [id, note])
+      return 'sent'
+    } catch (err) {
+      const msg = String((err && err.message) || err).slice(0, 300)
+      lastError = `${name}: ${msg}`
+      if (/quota|rate.?limit|too many|429/i.test(msg)) quotaSeen = true
     }
   }
-  const from = settings.resend_from || settings.smtp_from || 'TORONTO GAME 2026 <no-reply@jaguarsunsa.com>'
-  try {
-    if (settings.resend_api_key && !resendBlocked) {
-      // priorité à Resend si la clé est configurée — sauf quota atteint (repli SMTP)
-      await resendSend(settings.resend_api_key, { from, to: email.recipient, subject: email.subject, text: email.body })
-    } else {
-      const transport = buildTransporter(settings)
-      if (!transport) {
-        await pool.query("UPDATE email_logs SET status = 'simulated', sent_at = NOW() WHERE id = $1", [id])
-        return 'simulated'
-      }
-      await transport.sendMail({ from, to: email.recipient, subject: email.subject, text: email.body })
-    }
-    await pool.query("UPDATE email_logs SET status = 'sent', sent_at = NOW(), error = NULL WHERE id = $1", [id])
-    return 'sent'
-  } catch (err) {
-    // si Resend signale un dépassement de quota, on remet en file au lieu de perdre l'e-mail
-    const msg = String(err.message || err)
-    if (/quota|rate.?limit|too many|429/i.test(msg)) {
-      // repli SMTP immediat si configure (Zoho ou autre) � sinon differ� a demain
-      const fallback = buildTransporter(settings)
-      if (fallback && settings.resend_api_key) {
-        try {
-          await fallback.sendMail({ from: settings.smtp_from || from, to: email.recipient, subject: email.subject, text: email.body })
-          await pool.query("UPDATE email_logs SET status = 'sent', sent_at = NOW(), error = 'envoy� via SMTP de secours (quota Resend)' WHERE id = $1", [id])
-          return 'sent'
-        } catch { /* le SMTP de secours a aussi �chou� � diff�r� */ }
-      }
-      await pool.query("UPDATE email_logs SET status = 'deferred', error = $2 WHERE id = $1", [id, msg.slice(0, 300)])
-      return 'deferred'
-    }
-    await pool.query("UPDATE email_logs SET status = 'failed', error = $2 WHERE id = $1", [id, msg.slice(0, 500)])
-    return 'failed'
+  // tous les canaux ont échoué : quota partout → différé à demain ; sinon échec
+  if (quotaSeen) {
+    await pool.query("UPDATE email_logs SET status = 'deferred', error = $2 WHERE id = $1", [id, `quotas épuisés — renvoi automatique. ${lastError}`.slice(0, 300)])
+    return 'deferred'
   }
+  await pool.query("UPDATE email_logs SET status = 'failed', error = $2 WHERE id = $1", [id, lastError.slice(0, 500)])
+  return 'failed'
 }
 
 export async function deliverPending(limit = 20) {
@@ -169,7 +215,7 @@ export async function deliverPending(limit = 20) {
   await pool.query("UPDATE email_logs SET status = 'pending' WHERE status = 'deferred'")
   const quota = await quotaUsage()
   const settings = await getSettings()
-  const smtpFallback = !!buildTransporter(settings)
+  const smtpFallback = !!buildTransporter(settings) || !!settings.brevo_api_key
   let budget = Math.max(0, Math.min(DAILY_LIMIT - quota.sent_today, MONTHLY_LIMIT - quota.sent_month, limit))
   if (!budget && smtpFallback) budget = limit // le SMTP de secours prend le relais du quota Resend
   if (!budget) return 0

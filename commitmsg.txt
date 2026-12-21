@@ -1,4 +1,12 @@
-Test SMTP direct : bouton de verification Zoho avec diagnostic detaille
+Correctif onglet Rencontres vide + secours e-mail Brevo en HTTPS
+
+- Bug critique : Math.max(...arr.length) plantait le rendu des rencontres
+  ludo/8 americain (spread sur un nombre) — onglet completement vide
+- Render gratuit bloque les ports SMTP 25/465/587 depuis sept. 2025 :
+  Zoho SMTP ne peut physiquement pas fonctionner. Ajout de Brevo comme
+  secours HTTPS (300 e-mails/jour gratuits) dans la chaine Resend ->
+  Brevo -> SMTP -> differe. Aucun e-mail perdu.
+- Champ cle API Brevo dans les parametres avec guide de configuration
 
 Generated with [Devin](https://devin.ai)
 

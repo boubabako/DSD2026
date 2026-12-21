@@ -101,6 +101,15 @@
             <div><label class="label">Clé API Resend</label><PasswordInput v-model="form.resend_api_key" autocomplete="off" placeholder="re_••••••••" /></div>
             <div><label class="label">Expéditeur affiché</label><input v-model="form.resend_from" class="input" placeholder="TORONTO GAME 2026 <no-reply@jaguarsunsa.com>" /></div>
           </div>
+          <div class="mt-4 rounded-2xl border border-forest/10 bg-mint p-4">
+            <h3 class="font-display font-extrabold">Secours Brevo <span class="chip bg-lime px-2 py-0.5 text-xs text-forest">recommandé — 300 e-mails/jour gratuits</span></h3>
+            <p class="mt-1 text-xs text-forest/50">
+              Quand le quota Resend est atteint, les e-mails basculent automatiquement sur Brevo — son API passe en HTTPS, jamais bloquée par l'hébergeur
+              (contrairement au SMTP, que Render gratuit interdit). Créez un compte gratuit sur <code>brevo.com</code>, puis une clé dans
+              <strong>SMTP &amp; API → Clés API</strong>, et vérifiez votre adresse expéditrice dans <strong>Expéditeurs</strong>.
+            </p>
+            <div class="mt-2"><label class="label">Clé API Brevo</label><PasswordInput v-model="form.brevo_api_key" autocomplete="off" placeholder="xkeysib-••••••••" /></div>
+          </div>
           <div class="rounded-2xl bg-lime/20 border border-lime p-3 text-xs text-forest/70">
             <strong>Domaine vérifié :</strong> le domaine <code>jaguarsunsa.com</code> est vérifié sur Resend — les e-mails partent de <code>TORONTO GAME 2026 &lt;no-reply@jaguarsunsa.com&gt;</code> et peuvent atteindre <strong>toutes les adresses</strong>, y compris les @gs2e.ci des participants.
           </div>

@@ -173,7 +173,7 @@ const matchGroups = computed(() => {
 const tableGroups = computed(() => {
   const tb = data.value?.tables
   if (!tb) return []
-  const maxRound = Math.max(...(tb.branches?.A || []).length, ...(tb.branches?.B || []).length, 1)
+  const maxRound = Math.max((tb.branches?.A || []).length, (tb.branches?.B || []).length, 1)
   const groups = []
   const labelOf = (round) => round >= maxRound ? 'Finales de branches' : `Tour ${round}`
   for (let r = 0; r < maxRound; r++) {
