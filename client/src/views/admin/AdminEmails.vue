@@ -57,10 +57,10 @@
       <div class="flex-1">
         <label class="label">Envoyer un e-mail de test</label>
         <input v-model.trim="testTo" type="email" required class="input" placeholder="prenom.nom@gs2e.ci" />
-        <p class="mt-1 text-[11px] text-forest/40">« Tester » passe par le canal normal (Resend) — « Tester le SMTP » force le passage par Zoho/le serveur SMTP configuré.</p>
+        <p class="mt-1 text-[11px] text-forest/40">« Tester » passe par le canal normal (Resend) — « Tester le secours » force le passage par Brevo ou le SMTP configuré.</p>
       </div>
       <button class="btn-primary" :disabled="testing">{{ testing ? 'Envoi…' : 'Tester' }}</button>
-      <button type="button" class="btn-dark" :disabled="testingSmtp" @click.prevent="sendTestSmtp">{{ testingSmtp ? 'Test SMTP…' : 'Tester le SMTP' }}</button>
+      <button type="button" class="btn-dark" :disabled="testingSmtp" @click.prevent="sendTestSmtp">{{ testingSmtp ? 'Test secours…' : 'Tester le secours' }}</button>
     </form>
     <!-- diagnostic SMTP détaillé -->
     <div v-if="smtpDiag" :class="['card mt-3 border-2 text-sm animate-pop', smtpDiag.result === 'sent' ? 'border-lime bg-lime/20' : 'border-red-300 bg-red-50']">

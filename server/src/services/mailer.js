@@ -48,7 +48,7 @@ function parseFrom(from) {
   return { email: String(from).trim() }
 }
 
-function brevoSend(apiKey, { from, to, subject, text }) {
+export function brevoSend(apiKey, { from, to, subject, text }) {
   return new Promise((resolve, reject) => {
     const body = JSON.stringify({
       sender: parseFrom(from),

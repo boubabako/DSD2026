@@ -976,12 +976,32 @@ export async function adminRoutes(app) {
     return { result, id }
   })
 
-  // test direct du serveur SMTP (Zoho par ex.) — ignore Resend volontairement :
-  // vérifie d'abord la connexion et l'authentification, puis envoie un vrai e-mail via SMTP
+  // test direct des canaux de secours (Brevo en priorité, puis SMTP) — ignore Resend volontairement
   app.post('/emails/test-smtp', async (request) => {
     const to = normalizeEmail(request.body?.to)
     if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) throw new HttpError(400, 'Adresse e-mail invalide')
     const settings = await getSettings()
+    // Brevo configuré : test direct par l'API HTTPS — c'est le secours qui fonctionne partout
+    if (settings.brevo_api_key) {
+      const from = settings.smtp_from || settings.resend_from || 'TORONTO GAME 2026 <no-reply@jaguarsunsa.com>'
+      const { brevoSend } = await import('../services/mailer.js')
+      try {
+        await brevoSend(settings.brevo_api_key, {
+          from, to,
+          subject: 'Test du secours Brevo — Festivités TORONTO 2026',
+          text: `Bonjour,\n\nCet e-mail est passé directement par l'API Brevo (HTTPS), sans Resend ni SMTP.\nSi vous le recevez, le secours Brevo est opérationnel : il prendra automatiquement le relais quand le quota Resend sera atteint.\n\n— TORONTO 2026`
+        })
+        await audit(actor(request), 'email.test_smtp', null, null, { to, result: 'sent', channel: 'brevo' })
+        return { result: 'sent', step: 'brevo', hint: '' }
+      } catch (err) {
+        const msg = String(err.message || err).slice(0, 300)
+        let hint = 'Vérifiez la clé API Brevo.'
+        if (/401|unauthorized|key/i.test(msg)) hint = 'Clé API invalide ou révoquée — régénérez-la dans Brevo (SMTP & API → Clés API).'
+        if (/sender|from|400/i.test(msg)) hint = 'Adresse expéditrice non validée : dans Brevo, menu Expéditeurs, ajoutez l’adresse visible dans « Expéditeur affiché » et cliquez le lien de vérification reçu.'
+        await audit(actor(request), 'email.test_smtp', null, null, { to, result: 'failed', channel: 'brevo', error: msg })
+        return { result: 'failed', step: 'brevo', error: msg, hint }
+      }
+    }
     const { buildTransporter } = await import('../services/mailer.js')
     const transport = buildTransporter(settings)
     if (!transport) throw new HttpError(400, 'SMTP non configuré — renseignez hôte, port, utilisateur et activez le SMTP dans Paramètres.')
