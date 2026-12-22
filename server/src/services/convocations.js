@@ -12,10 +12,10 @@ export async function convocationCandidates(gameId, db = pool) {
     `SELECT p.id, p.first_name, p.last_name, p.email,
             (SELECT MIN(m.scheduled_at) FROM matches m
              WHERE m.game_id = $1 AND m.status != 'played'
-               AND (m.player1_id = p.id OR m.player2_id = p.id)) AS next_match_at,
+               AND (m.participant1_id = p.id OR m.participant2_id = p.id)) AS next_match_at,
             (SELECT MIN(t.scheduled_at) FROM game_tables t
              JOIN game_table_players gtp ON gtp.table_id = t.id AND gtp.participant_id = p.id
-             WHERE t.game_id = $1 AND t.status != 'played') AS next_table_at
+             WHERE t.game_id = $1 AND t.status != 'finished') AS next_table_at
      FROM registration_games rg
      JOIN registrations r ON r.id = rg.registration_id
      JOIN participants p ON p.id = r.participant_id
