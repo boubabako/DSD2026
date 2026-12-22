@@ -9,6 +9,12 @@ const sslRequired = /sslmode=require|neon\.tech|render\.com|supabase|railway/i.t
 
 export const pool = new pg.Pool({
   connectionString,
+  // Anti-gaspillage des heures Neon : très peu de connexions simultanées et fermeture
+  // rapide des connexions inactives — la base peut ainsi se remettre en veille
+  // (scale-to-zero) dès que le site n'est pas utilisé, au lieu de consommer 24h/24.
+  max: 3,
+  idleTimeoutMillis: 5000,
+  connectionTimeoutMillis: 8000,
   ...(sslRequired ? { ssl: { rejectUnauthorized: false } } : {})
 })
 
