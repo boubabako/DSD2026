@@ -188,7 +188,7 @@ const bcasting = ref(false)
 const smtpInfo = ref(null)
 const bc = reactive({ subject: '', message: '' })
 
-const typeLabels = { registration: 'Inscription', password: 'Mot de passe', draw: 'Tirage', match: 'Match', 'match-reminder': 'Rappel match', reminder: 'Rappel', broadcast: 'Diffusion', test: 'Test', info: 'Info' }
+const typeLabels = { registration: 'Inscription', password: 'Mot de passe', draw: 'Tirage', match: 'Match', 'match-reminder': 'Rappel match', reminder: 'Rappel', broadcast: 'Diffusion', test: 'Test', info: 'Info', convocation: 'Convocation' }
 const statusLabels = { sent: 'Envoyé', simulated: 'Simulé', approval: 'À valider', pending: 'En attente', deferred: 'Différé', cancelled: 'Annulé', failed: 'Échec' }
 const statusCls = { sent: 'bg-lime text-forest', simulated: 'bg-mint text-forest/60', approval: 'bg-flame text-white', pending: 'bg-flame-100 text-flame-600', deferred: 'bg-flame-100 text-flame-600', cancelled: 'bg-mint text-forest/40 line-through', failed: 'bg-red-50 text-red-600' }
 

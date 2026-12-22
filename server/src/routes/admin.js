@@ -863,6 +863,26 @@ export async function adminRoutes(app) {
     return { emails: rows, stats: Object.fromEntries(stats.map((s) => [s.status, s.count])), quota: await quotaUsage() }
   })
 
+  // ---------- Convocations : sommer des joueurs de venir à telle heure sous peine de forfait ----------
+  app.get('/convocations/candidates', async (request) => {
+    const gameId = Number(request.query?.gameId)
+    if (!gameId) throw new HttpError(400, 'gameId requis')
+    const { convocationCandidates } = await import('../services/convocations.js')
+    return { candidates: await convocationCandidates(gameId) }
+  })
+
+  app.post('/convocations', async (request) => {
+    return tx(async (db) => {
+      const { sendConvocations } = await import('../services/convocations.js')
+      return sendConvocations({
+        gameId: Number(request.body?.gameId),
+        participantIds: (request.body?.participantIds || []).map(Number).filter(Boolean),
+        time: request.body?.time,
+        message: request.body?.message
+      }, actor(request), db)
+    })
+  })
+
   // ---------- Validation des e-mails avant envoi ----------
   // Plus aucun e-mail automatique ne part directement : tout est regroupé par
   // (type, sujet) et attend la validation de l'admin. Valider un groupe envoie

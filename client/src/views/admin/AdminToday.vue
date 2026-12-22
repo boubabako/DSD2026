@@ -8,6 +8,9 @@
       <input type="date" v-model="date" class="input w-auto" @change="load" />
     </div>
 
+    <!-- convocations : sommer des joueurs de venir à telle heure sous peine de forfait -->
+    <ConvocationPanel class="mt-5" />
+
     <!-- navigation rapide entre les jours de compétition -->
     <div v-if="board?.days?.length" class="mt-5 flex gap-2 overflow-x-auto pb-2 scrollbar-thin">
       <button
@@ -87,6 +90,7 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import GameIcon from '../../components/GameIcon.vue'
+import ConvocationPanel from '../../components/ConvocationPanel.vue'
 import MatchEditor from '../../components/MatchEditor.vue'
 import TableRankEditor from '../../components/TableRankEditor.vue'
 import { api } from '../../api'
