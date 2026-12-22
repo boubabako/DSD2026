@@ -996,66 +996,70 @@ export async function adminRoutes(app) {
     return { result, id }
   })
 
-  // test direct des canaux de secours (Brevo en priorité, puis SMTP) — ignore Resend volontairement
+  // test direct des canaux de secours — chaque canal est testé indépendamment et
+  // reçoit son propre e-mail de test : on sait ainsi exactement lequel fonctionne.
   app.post('/emails/test-smtp', async (request) => {
     const to = normalizeEmail(request.body?.to)
     if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) throw new HttpError(400, 'Adresse e-mail invalide')
     const settings = await getSettings()
-    // Brevo configuré : test direct par l'API HTTPS — c'est le secours qui fonctionne partout
+    const from = settings.smtp_from || settings.resend_from || 'TORONTO GAME 2026 <no-reply@jaguarsunsa.com>'
+    const results = []
+
+    // 1. Brevo (API HTTPS)
     if (settings.brevo_api_key) {
-      const from = settings.smtp_from || settings.resend_from || 'TORONTO GAME 2026 <no-reply@jaguarsunsa.com>'
       const { brevoSend } = await import('../services/mailer.js')
       try {
         await brevoSend(settings.brevo_api_key, {
           from, to,
-          subject: 'Test du secours Brevo — Festivités TORONTO 2026',
-          text: `Bonjour,\n\nCet e-mail est passé directement par l'API Brevo (HTTPS), sans Resend ni SMTP.\nSi vous le recevez, le secours Brevo est opérationnel : il prendra automatiquement le relais quand le quota Resend sera atteint.\n\n— TORONTO 2026`
+          subject: 'Test du canal Brevo — Festivités TORONTO 2026',
+          text: `Bonjour,\n\nCet e-mail est passé par l'API Brevo (HTTPS).\nSi vous le recevez, le canal Brevo est opérationnel.\n\n— TORONTO 2026`
         })
-        await audit(actor(request), 'email.test_smtp', null, null, { to, result: 'sent', channel: 'brevo' })
-        return { result: 'sent', step: 'brevo', hint: '' }
+        results.push({ channel: 'brevo', result: 'sent', hint: '' })
       } catch (err) {
         const msg = String(err.message || err).slice(0, 300)
         let hint = 'Vérifiez la clé API Brevo.'
         if (/401|unauthorized|key/i.test(msg)) hint = 'Clé API invalide ou révoquée — régénérez-la dans Brevo (SMTP & API → Clés API).'
-        if (/sender|from|400/i.test(msg)) hint = 'Adresse expéditrice non validée : dans Brevo, menu Expéditeurs, ajoutez l’adresse visible dans « Expéditeur affiché » et cliquez le lien de vérification reçu.'
-        await audit(actor(request), 'email.test_smtp', null, null, { to, result: 'failed', channel: 'brevo', error: msg })
-        return { result: 'failed', step: 'brevo', error: msg, hint }
+        if (/sender|from|400/i.test(msg)) hint = 'Adresse expéditrice non validée : dans Brevo, menu Expéditeurs, ajoutez l’adresse visible dans « Expéditeur affiché » et cliquez le lien de vérification.'
+        results.push({ channel: 'brevo', result: 'failed', error: msg, hint })
       }
     }
+
+    // 2. SMTP classique (Zoho par ex.) — nécessite des ports SMTP ouverts (hébergeur payant)
     const { buildTransporter } = await import('../services/mailer.js')
     const transport = buildTransporter(settings)
-    if (!transport) throw new HttpError(400, 'SMTP non configuré — renseignez hôte, port, utilisateur et activez le SMTP dans Paramètres.')
-    // 1. connexion + authentification
-    try {
-      await transport.verify()
-    } catch (err) {
-      const msg = String(err.message || err)
-      let hint = 'Vérifiez l’hôte, le port et le mot de passe.'
-      if (/auth|credential|535|534/i.test(msg)) hint = 'Authentification refusée : si la double authentification est active sur Zoho, il faut un mot de passe d’application (et non le mot de passe du compte).'
-      if (/timeout|ETIMEDOUT|ECONNREFUSED/i.test(msg)) hint = 'Le serveur SMTP est injoignable — vérifiez l’hôte et le port (587 avec STARTTLS).'
-      await audit(actor(request), 'email.test_smtp', null, null, { to, result: 'verify_failed', error: msg.slice(0, 300) })
-      return { result: 'failed', step: 'connexion', error: msg.slice(0, 300), hint }
+    if (transport) {
+      try {
+        await transport.verify()
+      } catch (err) {
+        const msg = String(err.message || err).slice(0, 300)
+        let hint = 'Vérifiez l’hôte, le port et le mot de passe.'
+        if (/auth|credential|535|534/i.test(msg)) hint = 'Authentification refusée : si la double authentification est active sur Zoho, il faut un mot de passe d’application.'
+        if (/timeout|ETIMEDOUT|ECONNREFUSED/i.test(msg)) hint = 'Connexion impossible — si vous venez de passer en offre payante, redémarrez le service Render (Manual Deploy) pour appliquer les nouvelles règles réseau.'
+        results.push({ channel: 'smtp', result: 'failed', step: 'connexion', error: msg, hint })
+      }
+      if (!results.some((r) => r.channel === 'smtp')) {
+        try {
+          await transport.sendMail({
+            from, to,
+            subject: 'Test du canal SMTP/Zoho — Festivités TORONTO 2026',
+            text: `Bonjour,\n\nCet e-mail est passé par le serveur SMTP (Zoho).\nSi vous le recevez, le canal SMTP est opérationnel.\n\n— TORONTO 2026`
+          })
+          results.push({ channel: 'smtp', result: 'sent', hint: '' })
+        } catch (err) {
+          const msg = String(err.message || err).slice(0, 300)
+          let hint = 'Connexion réussie mais envoi refusé.'
+          if (/sender|from|553|550|relay/i.test(msg)) hint = 'Adresse expéditrice refusée : Zoho exige que l’adresse d’envoi soit identique au compte SMTP (ou un alias vérifié).'
+          results.push({ channel: 'smtp', result: 'failed', step: 'envoi', error: msg, hint })
+        }
+      }
     }
-    // 2. envoi réel via SMTP
-    const from = settings.smtp_from || settings.smtp_user
-    try {
-      await transport.sendMail({
-        from, to,
-        subject: 'Test SMTP direct — Festivités TORONTO 2026',
-        text: `Bonjour,\n\nCet e-mail est passé directement par le serveur SMTP (sans Resend).\nSi vous le recevez, le relais SMTP de secours est opérationnel : il prendra automatiquement le relais quand le quota Resend sera atteint.\n\n— TORONTO 2026`
-      })
-      await audit(actor(request), 'email.test_smtp', null, null, { to, result: 'sent' })
-      return { result: 'sent' }
-    } catch (err) {
-      const msg = String(err.message || err)
-      let hint = 'Connexion réussie mais envoi refusé.'
-      if (/sender|from|553|550|relay/i.test(msg)) hint = 'Adresse expéditrice refusée : Zoho exige généralement que l’adresse d’envoi soit identique au compte SMTP (ou un alias vérifié). Alignez « Expéditeur affiché » sur l’utilisateur SMTP.'
-      await audit(actor(request), 'email.test_smtp', null, null, { to, result: 'send_failed', error: msg.slice(0, 300) })
-      return { result: 'failed', step: 'envoi', error: msg.slice(0, 300), hint }
-    }
+
+    if (!results.length) throw new HttpError(400, 'Aucun canal de secours configuré — renseignez Brevo ou le SMTP dans Paramètres.')
+    await audit(actor(request), 'email.test_smtp', null, null, { to, results: results.map((r) => `${r.channel}:${r.result}`).join(',') })
+    return { results }
   })
 
-  app.post('/emails/retry', async () => {
+app.post('/emails/retry', async () => {
     const { rows } = await pool.query("UPDATE email_logs SET status = 'pending', error = NULL WHERE status = 'failed' RETURNING id")
     const n = await deliverPending(rows.length || 20)
     await audit(actor(request), 'email.retry', null, null, { count: n })

@@ -62,12 +62,17 @@
       <button class="btn-primary" :disabled="testing">{{ testing ? 'Envoi…' : 'Tester' }}</button>
       <button type="button" class="btn-dark" :disabled="testingSmtp" @click.prevent="sendTestSmtp">{{ testingSmtp ? 'Test secours…' : 'Tester le secours' }}</button>
     </form>
-    <!-- diagnostic SMTP détaillé -->
-    <div v-if="smtpDiag" :class="['card mt-3 border-2 text-sm animate-pop', smtpDiag.result === 'sent' ? 'border-lime bg-lime/20' : 'border-red-300 bg-red-50']">
-      <p class="font-extrabold">{{ smtpDiag.result === 'sent' ? '✓ SMTP opérationnel — e-mail envoyé via le serveur SMTP !' : '✗ Étape « ' + smtpDiag.step + ' » en échec' }}</p>
-      <p v-if="smtpDiag.error" class="mt-1 font-mono text-xs text-red-600">{{ smtpDiag.error }}</p>
-      <p v-if="smtpDiag.hint" class="mt-1 font-semibold">{{ smtpDiag.hint }}</p>
-      <p v-if="smtpDiag.result === 'sent'" class="mt-1 text-forest/60">Vérifiez la boîte de réception du destinataire (et les spams). Le relais SMTP prendra automatiquement le relais quand le quota Resend sera atteint.</p>
+    <!-- diagnostic des canaux de secours — chacun testé indépendamment -->
+    <div v-if="smtpDiag?.length" class="mt-3 space-y-2">
+      <div v-for="d in smtpDiag" :key="d.channel" :class="['card border-2 text-sm animate-pop', d.result === 'sent' ? 'border-lime bg-lime/20' : 'border-red-300 bg-red-50']">
+        <p class="font-extrabold">
+          <span class="chip mr-1 bg-mint px-2 py-0.5 text-[11px] uppercase">{{ d.channel === 'brevo' ? 'Brevo' : 'SMTP / Zoho' }}</span>
+          {{ d.result === 'sent' ? '✓ opérationnel — e-mail de test envoyé !' : '✗ échec' + (d.step ? ' à l’étape « ' + d.step + ' »' : '') }}
+        </p>
+        <p v-if="d.error" class="mt-1 font-mono text-xs text-red-600">{{ d.error }}</p>
+        <p v-if="d.hint" class="mt-1 font-semibold">{{ d.hint }}</p>
+        <p v-if="d.result === 'sent'" class="mt-1 text-forest/60">Vérifiez la boîte du destinataire (et les spams).</p>
+      </div>
     </div>
 
     <!-- Diffusion groupée -->
@@ -305,9 +310,9 @@ async function sendTestSmtp() {
   smtpDiag.value = null
   try {
     const res = await api.post('/admin/emails/test-smtp', { to: testTo.value })
-    smtpDiag.value = res
+    smtpDiag.value = res.results || []
   } catch (err) {
-    smtpDiag.value = { result: 'failed', step: 'requête', error: err.message, hint: '' }
+    smtpDiag.value = [{ channel: 'smtp', result: 'failed', error: err.message, hint: '' }]
   } finally {
     testingSmtp.value = false
   }
