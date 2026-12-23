@@ -157,6 +157,24 @@ export async function saveTableResult(db, tableId, rankings) {
 }
 
 // Tableau structuré pour l'affichage convergent + podium dérivé de la finale et de la petite finale
+// remise a zero d'une table : efface les rangs, rouvre la table et retire les joueurs
+// qu'elle avait propages vers les tables suivantes (bloque si une table cible est deja terminee)
+export async function resetTableResult(db, tableId) {
+  const { rows: [table] } = await db.query('SELECT * FROM game_tables WHERE id = $1 FOR UPDATE', [tableId])
+  if (!table) throw new HttpError(404, 'Table introuvable')
+  for (const target of [table.next_table_id, table.loser_next_table_id]) {
+    if (!target) continue
+    const { rows: [t] } = await db.query('SELECT status FROM game_tables WHERE id = $1', [target])
+    if (t?.status === 'finished') throw new HttpError(409, 'La table suivante est d�j� termin�e : remettez d�abord son classement � z�ro')
+  }
+  await db.query('UPDATE game_table_players SET rank = NULL WHERE table_id = $1', [tableId])
+  await db.query("UPDATE game_tables SET status = 'pending', updated_at = NOW() WHERE id = $1", [tableId])
+  for (const target of [table.next_table_id, table.loser_next_table_id]) {
+    if (target) await db.query('DELETE FROM game_table_players WHERE table_id = $1 AND source_table_id = $2', [target, tableId])
+  }
+  return { ok: true }
+}
+
 export async function tablesBoard(db, gameId) {
   const { rows: tables } = await db.query(
     'SELECT * FROM game_tables WHERE game_id = $1 ORDER BY round, position', [gameId]

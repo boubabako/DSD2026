@@ -813,6 +813,15 @@ export async function adminRoutes(app) {
     return { ok: true }
   })
 
+  app.post('/tables/:id/reset', async (request) => {
+    await tx(async (db) => {
+      const { resetTableResult } = await import('../services/gametables.js')
+      await resetTableResult(db, Number(request.params.id))
+      await audit(actor(request), 'table.reset', 'table', Number(request.params.id), {})
+    })
+    return { ok: true }
+  })
+
   app.get('/settings', async () => {
     const settings = await getSettings()
     maskSecrets(settings)

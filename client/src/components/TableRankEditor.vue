@@ -20,9 +20,15 @@
       </div>
       <p v-if="!complete" class="text-xs font-semibold text-forest/50">Classement complet requis : chaque joueur doit avoir un rang unique.</p>
       <p v-if="error" class="rounded-xl bg-flame-100 px-4 py-3 text-sm font-semibold text-flame-600">{{ error }}</p>
-      <div class="flex justify-end gap-2 pt-2">
-        <button type="button" class="btn-ghost" @click="$emit('close')">Annuler</button>
-        <button class="btn-primary" :disabled="!complete || saving" @click="save">{{ saving ? 'Enregistrement…' : 'Valider le classement' }}</button>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+        <button v-if="table.status === 'finished'" type="button" class="rounded-2xl border-2 border-flame bg-white px-3 py-2 text-sm font-bold text-flame transition hover:bg-flame hover:text-white" :disabled="saving" @click="reset">
+          ↺ Remettre à zéro
+        </button>
+        <span v-else></span>
+        <div class="flex gap-2">
+          <button type="button" class="btn-ghost" @click="$emit('close')">Annuler</button>
+          <button class="btn-primary" :disabled="!complete || saving" @click="save">{{ saving ? 'Enregistrement…' : 'Valider le classement' }}</button>
+        </div>
       </div>
     </div>
   </AdminModal>
@@ -32,7 +38,7 @@
 import { computed, ref, watch } from 'vue'
 import AdminModal from './AdminModal.vue'
 import { api } from '../api'
-import { toast } from '../store'
+import { toast, uiConfirm } from '../store'
 
 const props = defineProps({ table: { type: Object, default: null }, hasThird: { type: Boolean, default: true } })
 const emit = defineEmits(['close', 'saved'])
@@ -70,6 +76,27 @@ async function save() {
       rankings: players.value.map((p) => ({ participantId: p.id, rank: ranks.value[p.id] }))
     })
     toast('Classement enregistré — les qualifiés avancent')
+    emit('saved')
+    emit('close')
+  } catch (err) {
+    error.value = err.message
+  } finally {
+    saving.value = false
+  }
+}
+
+async function reset() {
+  if (!(await uiConfirm({
+    title: 'Remettre cette table à zéro ?',
+    message: 'Les rangs seront effacés, la table rouverte et les joueurs propagés vers les tables suivantes seront retirés (sauf si une table suivante est déjà terminée — remettez-la d’abord à zéro).',
+    confirmLabel: 'Remettre à zéro',
+    danger: true
+  }))) return
+  saving.value = true
+  error.value = ''
+  try {
+    await api.post(`/admin/tables/${props.table.id}/reset`)
+    toast('Table remise à zéro — classements effacés')
     emit('saved')
     emit('close')
   } catch (err) {

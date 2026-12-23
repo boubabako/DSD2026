@@ -68,6 +68,10 @@
         </div>
         <button class="btn-primary w-full" :disabled="busy || !match.participant1_id || !match.participant2_id">Valider le résultat</button>
         <p v-if="!match.participant1_id || !match.participant2_id" class="text-xs text-flame">Enregistrez d’abord les deux adversaires.</p>
+        <button v-if="match.status === 'finished'" type="button" class="w-full rounded-2xl border-2 border-flame bg-white px-3 py-2.5 text-sm font-bold text-flame transition hover:bg-flame hover:text-white" :disabled="busy" @click="resetResult">
+          ↺ Remettre le résultat à vide
+        </button>
+        <p v-if="match.status === 'finished'" class="text-xs text-forest/50">Efface le score et le vainqueur, rouvre la rencontre et retire le joueur propagé au tour suivant (sauf si ce match-là est déjà terminé — videz-le d’abord).</p>
       </form>
     </div>
     <p v-if="error" class="mt-4 rounded-xl bg-flame-100 px-4 py-3 text-sm font-semibold text-flame-600">{{ error }}</p>
@@ -131,6 +135,18 @@ async function run(fn, message) {
 
 const saveSchedule = () => run(() => api.put(`/admin/matches/${props.match.id}`, { ...f, scheduled_at: fromLocalInput(f.scheduled_at) }), 'Rencontre mise à jour')
 const saveResult = () => run(() => api.put(`/admin/matches/${props.match.id}/result`, { ...r, status: 'finished' }), 'Résultat enregistré')
+async function resetResult() {
+  if (!(await uiConfirm({
+    title: 'Remettre ce résultat à vide ?',
+    message: 'Le score et le vainqueur seront effacés, la rencontre repassera « À venir » et le joueur propagé au tour suivant sera retiré. Vous pourrez ensuite saisir les rencontres précédentes.',
+    confirmLabel: 'Remettre à vide',
+    danger: true
+  }))) return
+  await run(
+    () => api.put(`/admin/matches/${props.match.id}/result`, { score1: null, score2: null, winner_id: null, status: 'scheduled' }),
+    'Résultat effacé — rencontre rouverte'
+  )
+}
 async function remove() {
   if (!(await uiConfirm({ title: 'Supprimer cette rencontre ?', message: 'La rencontre et son résultat seront définitivement supprimés.', confirmLabel: 'Supprimer', danger: true }))) return
   await run(() => api.del(`/admin/matches/${props.match.id}`), 'Rencontre supprimée')
