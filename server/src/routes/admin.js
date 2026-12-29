@@ -872,6 +872,12 @@ export async function adminRoutes(app) {
     return { emails: rows, stats: Object.fromEntries(stats.map((s) => [s.status, s.count])), quota: await quotaUsage() }
   })
 
+  // ---------- Bilan de fin d edition : donnees du diaporama ----------
+  app.get('/presentation', async () => {
+    const { buildPresentation } = await import('../services/presentation.js')
+    return buildPresentation(pool)
+  })
+
   // ---------- Convocations : sommer des joueurs de venir à telle heure sous peine de forfait ----------
   app.get('/convocations/candidates', async (request) => {
     const gameId = Number(request.query?.gameId)

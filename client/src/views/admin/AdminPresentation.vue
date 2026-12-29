@@ -1,0 +1,307 @@
+<template>
+  <div class="fixed inset-0 z-[100] flex flex-col overflow-hidden bg-forest text-white select-none">
+    <!-- fond décoratif animé -->
+    <div class="pointer-events-none absolute inset-0 overflow-hidden">
+      <div class="absolute -left-32 -top-32 h-96 w-96 animate-float rounded-full bg-lime/10 blur-3xl" />
+      <div class="absolute -bottom-32 -right-32 h-[30rem] w-[30rem] animate-float rounded-full bg-flame/10 blur-3xl" style="animation-delay: -3s" />
+    </div>
+
+    <ConfettiBurst v-if="confettiKey" :key="confettiKey" :count="220" />
+
+    <div v-if="loading" class="relative m-auto text-center">
+      <p class="animate-pulse font-display text-3xl font-extrabold">Préparation du bilan…</p>
+    </div>
+    <p v-else-if="error" class="relative m-auto max-w-lg text-center text-xl font-semibold text-flame">{{ error }}</p>
+
+    <template v-else>
+      <!-- barre de contrôle discrète -->
+      <div class="relative z-10 flex items-center justify-between px-6 py-4 text-xs font-bold uppercase tracking-widest text-white/40 print:hidden">
+        <span>TORONTO GAME 2026 — Bilan</span>
+        <div class="flex items-center gap-4">
+          <button v-if="slide?.printable" class="rounded-full bg-lime px-4 py-1.5 font-extrabold text-forest transition hover:scale-105" @click.stop="print">🖨 Imprimer / PDF</button>
+          <span>{{ current + 1 }} / {{ slides.length }}</span>
+          <button class="rounded-full border border-white/20 px-3 py-1 transition hover:bg-white/10" @click.stop="exit">✕ Quitter</button>
+        </div>
+      </div>
+
+      <!-- diapo courante -->
+      <transition name="slide-fade" mode="out-in" @after-enter="onSlideEnter">
+        <div :key="current" class="relative z-10 flex flex-1 flex-col items-center justify-center overflow-y-auto px-8 pb-16 text-center" @click="next">
+
+          <!-- ═══ TITRE ═══ -->
+          <template v-if="slide.type === 'title'">
+            <p class="animate-pop text-xl font-bold uppercase tracking-[0.4em] text-lime">Festivités de fin d'année</p>
+            <h1 class="mt-6 animate-pop font-display text-[clamp(3rem,9vw,8rem)] font-extrabold leading-none" style="animation-delay:.2s">
+              TORONTO<br /><span class="text-flame">GAME 2026</span>
+            </h1>
+            <p class="mt-8 animate-pop text-2xl font-semibold text-white/70" style="animation-delay:.5s">🏆 Bilan des compétitions 🏆</p>
+          </template>
+
+          <!-- ═══ CHIFFRES ═══ -->
+          <template v-else-if="slide.type === 'stats'">
+            <h2 class="font-display text-4xl font-extrabold text-lime sm:text-5xl">Une édition exceptionnelle</h2>
+            <div class="mt-12 grid grid-cols-2 gap-6 lg:grid-cols-4">
+              <div v-for="(s, i) in statCards" :key="s.label" class="animate-pop rounded-3xl border-2 border-lime/20 bg-white/5 px-8 py-6 backdrop-blur" :style="{ animationDelay: `${i * 0.25}s` }">
+                <p class="font-display text-[clamp(2.5rem,5vw,4.5rem)] font-extrabold text-lime"><AnimatedNumber :value="s.value" /></p>
+                <p class="mt-1 text-sm font-bold uppercase tracking-widest text-white/60">{{ s.label }}</p>
+              </div>
+            </div>
+            <p v-if="data.totals.maxGames" class="mt-10 animate-pop rounded-full border border-flame/40 bg-flame/10 px-8 py-3 text-lg font-bold" style="animation-delay:1.2s">
+              🦾 Record de polyvalence : <span class="text-flame">{{ data.totals.maxGames.name }}</span> — inscrit à {{ data.totals.maxGames.count }} jeux !
+            </p>
+          </template>
+
+          <!-- ═══ PARTICIPATION PAR JEU ═══ -->
+          <template v-else-if="slide.type === 'perGame'">
+            <h2 class="font-display text-4xl font-extrabold text-lime sm:text-5xl">La participation par discipline</h2>
+            <div class="mt-10 w-full max-w-4xl space-y-3 text-left">
+              <div v-for="(g, i) in data.perGame" :key="g.name" class="flex items-center gap-4">
+                <span class="w-44 shrink-0 truncate text-right text-sm font-extrabold uppercase tracking-wide">{{ g.name }}</span>
+                <div class="h-8 flex-1 overflow-hidden rounded-full bg-white/10">
+                  <div class="flex h-full items-center rounded-full bg-gradient-to-r from-lime to-flame pl-3 text-sm font-extrabold text-forest transition-all duration-1000"
+                       :style="{ width: barWidth(g.count), transitionDelay: `${i * 0.12}s` }">{{ g.count }}</div>
+                </div>
+              </div>
+            </div>
+          </template>
+
+          <!-- ═══ GLADIATEURS ═══ -->
+          <template v-else-if="slide.type === 'gladiators'">
+            <h2 class="font-display text-4xl font-extrabold text-lime sm:text-5xl">⚔️ Les gladiateurs de l'édition</h2>
+            <p class="mt-4 max-w-2xl text-lg text-white/70">Ils sont en finale dans <strong class="text-lime">plusieurs jeux</strong> — une performance remarquable !</p>
+            <div v-if="data.multiFinalists.length" class="mt-10 grid w-full max-w-4xl gap-4 sm:grid-cols-2">
+              <div v-for="(f, i) in data.multiFinalists" :key="f.id" class="animate-pop rounded-3xl border-2 border-lime/30 bg-white/5 p-5 backdrop-blur" :style="{ animationDelay: `${i * 0.2}s` }">
+                <p class="font-display text-2xl font-extrabold">{{ f.name }}</p>
+                <p class="mt-2 text-sm font-semibold text-lime">{{ f.games.join(' · ') }}</p>
+              </div>
+            </div>
+            <p v-else class="mt-10 animate-pop text-xl text-white/60">Aucun participant n'est encore en finale dans plusieurs jeux — les finales décideront !</p>
+          </template>
+
+          <!-- ═══ JEU — VAINQUEUR ═══ -->
+          <template v-else-if="slide.type === 'game-won'">
+            <p class="text-lg font-bold uppercase tracking-[0.3em] text-lime">{{ slide.game.name }}</p>
+            <div class="mt-8 flex items-end justify-center gap-6">
+              <div v-if="slide.game.podium.second" class="animate-pop rounded-t-3xl bg-white/10 px-6 pb-4 pt-6" style="animation-delay:.4s">
+                <p class="text-4xl">🥈</p>
+                <p class="mt-2 max-w-[10rem] truncate font-display text-xl font-extrabold">{{ slide.game.podium.second }}</p>
+                <p class="mt-3 font-display text-3xl font-extrabold text-white/40">2<sup>e</sup></p>
+              </div>
+              <div class="animate-pop rounded-t-3xl bg-gradient-to-b from-lime/30 to-lime/5 px-8 pb-4 pt-8 ring-2 ring-lime" style="animation-delay:.1s">
+                <p class="text-6xl">🥇</p>
+                <p class="mt-2 max-w-[14rem] font-display text-3xl font-extrabold text-lime">{{ slide.game.podium.first }}</p>
+                <p class="mt-4 font-display text-5xl font-extrabold text-lime/60">1<sup>er</sup></p>
+              </div>
+              <div v-if="slide.game.podium.third" class="animate-pop rounded-t-3xl bg-white/10 px-6 pb-4 pt-5" style="animation-delay:.7s">
+                <p class="text-4xl">🥉</p>
+                <p class="mt-2 max-w-[10rem] truncate font-display text-lg font-extrabold">{{ slide.game.podium.third }}</p>
+                <p class="mt-2 font-display text-2xl font-extrabold text-white/40">3<sup>e</sup></p>
+              </div>
+            </div>
+            <p class="mt-8 animate-pop font-display text-2xl font-extrabold text-flame" style="animation-delay:.9s">👏 CHAMPION{{ slide.game.podium.first && /e\b/.test(slide.game.podium.first) ? '' : '' }} DE {{ slide.game.name }} 👏</p>
+          </template>
+
+          <!-- ═══ JEU — FINALISTES ═══ -->
+          <template v-else-if="slide.type === 'game-finalists'">
+            <p class="text-lg font-bold uppercase tracking-[0.3em] text-lime">{{ slide.game.name }}</p>
+            <h2 class="mt-4 font-display text-5xl font-extrabold">LA FINALE</h2>
+            <div class="mt-10 flex flex-wrap items-center justify-center gap-6">
+              <div v-for="(f, i) in slide.game.finalists" :key="f.id" class="animate-pop rounded-3xl border-2 border-lime/30 bg-white/5 px-10 py-8 backdrop-blur" :style="{ animationDelay: `${0.2 + i * 0.3}s` }">
+                <p class="font-display text-3xl font-extrabold">{{ f.name || 'À déterminer' }}</p>
+              </div>
+              <span v-if="slide.game.finalists.length >= 2" class="order-first w-full animate-pop font-display text-5xl font-extrabold text-flame sm:order-none sm:w-auto" style="animation-delay:.5s">VS</span>
+            </div>
+            <p class="mt-10 animate-pop text-xl font-semibold text-white/60" style="animation-delay:.8s">🏁 Finale à venir — que le meilleur gagne !</p>
+          </template>
+
+          <!-- ═══ JEU — EN COURS ═══ -->
+          <template v-else-if="slide.type === 'game-pending'">
+            <p class="text-lg font-bold uppercase tracking-[0.3em] text-lime">{{ slide.game.name }}</p>
+            <p class="mt-8 font-display text-4xl font-extrabold text-white/70">Compétition en cours</p>
+            <p class="mt-4 text-lg text-white/50">La finale n'est pas encore connue — elle se joue peut-être en ce moment même !</p>
+          </template>
+
+          <!-- ═══ INVISIBILITÉ ═══ -->
+          <template v-else-if="slide.type === 'invisibility'">
+            <p class="text-7xl animate-wiggle">🎁</p>
+            <h2 class="mt-6 font-display text-5xl font-extrabold text-lime">Le jeu d'invisibilité</h2>
+            <p class="mt-10 font-display text-[clamp(3rem,8vw,6rem)] font-extrabold"><AnimatedNumber :value="data.totals.invisibility" /></p>
+            <p class="mt-2 text-xl font-semibold text-white/70">participants se sont offert des cadeaux en secret</p>
+            <p class="mt-8 animate-pop rounded-full border border-lime/30 bg-lime/10 px-8 py-3 text-lg font-bold" style="animation-delay:.6s">Merci à tous les invisibles généreux ! ✨</p>
+          </template>
+
+          <!-- ═══ FOOTBALL DSD/DPEX ═══ -->
+          <template v-else-if="slide.type === 'football'">
+            <p class="text-6xl animate-wiggle">⚽</p>
+            <h2 class="mt-4 font-display text-4xl font-extrabold text-lime sm:text-5xl">DSD ⚡ DPEX — le match de l'amitié</h2>
+            <div class="mt-8 max-w-3xl space-y-4 text-lg leading-relaxed text-white/80">
+              <p class="animate-pop" style="animation-delay:.2s">Faute de joueurs suffisants, filles et garçons ont été <strong class="text-lime">mélangés dans un même match</strong> — un moment de sport et de fraternité inoubliable.</p>
+              <p class="animate-pop" style="animation-delay:.5s">🎖 <strong>Chaque joueur et joueuse recevra une médaille.</strong></p>
+              <p class="animate-pop" style="animation-delay:.8s">🏆 Le trophée reste à Toronto, <strong class="text-flame">dédié au DGA</strong> — une revanche sera reprogrammée pour déterminer qui repartira avec !</p>
+            </div>
+            <p class="mt-8 animate-pop rounded-full bg-lime px-8 py-3 font-display text-xl font-extrabold text-forest" style="animation-delay:1.1s">{{ data.footballers.length }} médaillés à honorer</p>
+          </template>
+
+          <!-- ═══ PALMARÈS IMPRIMABLE ═══ -->
+          <template v-else-if="slide.type === 'winners'">
+            <div class="print-area w-full max-w-4xl">
+              <h2 class="font-display text-4xl font-extrabold text-lime print:text-black">🏆 Palmarès complet</h2>
+              <table class="mt-8 w-full border-collapse overflow-hidden rounded-2xl text-left text-lg">
+                <thead><tr class="bg-lime/20 text-sm uppercase tracking-widest text-lime print:text-black">
+                  <th class="px-4 py-3">Discipline</th><th class="px-4 py-3">🥇 Champion</th><th class="px-4 py-3">🥈 2e</th><th class="px-4 py-3">🥉 3e</th>
+                </tr></thead>
+                <tbody>
+                  <tr v-for="o in data.outcomes" :key="o.name" class="border-t border-white/10">
+                    <td class="px-4 py-2.5 font-extrabold">{{ o.name }}</td>
+                    <td class="px-4 py-2.5 font-bold text-lime">{{ o.podium?.first || (o.state === 'finalists' ? 'Finale à jouer' : '—') }}</td>
+                    <td class="px-4 py-2.5">{{ o.podium?.second || '—' }}</td>
+                    <td class="px-4 py-2.5">{{ o.podium?.third || '—' }}</td>
+                  </tr>
+                </tbody>
+              </table>
+              <p class="mt-4 text-sm text-white/40 print:text-black/60">Palmarès arrêté au {{ generatedLabel }} — Festivités TORONTO GAME 2026</p>
+            </div>
+          </template>
+
+          <!-- ═══ MÉDAILLÉS IMPRIMABLE ═══ -->
+          <template v-else-if="slide.type === 'medalists'">
+            <div class="print-area w-full max-w-4xl">
+              <h2 class="font-display text-4xl font-extrabold text-lime print:text-black">🎖 Les médaillés DSD ⚡ DPEX</h2>
+              <p class="mt-3 text-white/60 print:text-black/70">Chaque joueur et joueuse du match mixte reçoit une médaille — le trophée reste à Toronto, dédié au DGA.</p>
+              <div class="mt-8 columns-2 gap-8 text-left text-lg sm:columns-3">
+                <p v-for="f in data.footballers" :key="f.name + f.team" class="break-inside-avoid border-b border-white/10 py-1.5 font-semibold">
+                  {{ f.name }} <span class="ml-1 text-xs font-bold text-white/40">{{ f.team }}{{ f.sex === 'F' ? ' · F' : '' }}</span>
+                </p>
+                <p v-if="!data.footballers.length" class="text-white/50">Liste à compléter — inscriptions football en cours.</p>
+              </div>
+              <p class="mt-4 text-sm text-white/40 print:text-black/60">Festivités TORONTO GAME 2026 — Match de l'amitié DSD ⚡ DPEX</p>
+            </div>
+          </template>
+
+          <!-- ═══ CLÔTURE ═══ -->
+          <template v-else-if="slide.type === 'closing'">
+            <p class="animate-pop text-7xl">🎉</p>
+            <h2 class="mt-6 animate-pop font-display text-[clamp(2.5rem,7vw,6rem)] font-extrabold leading-tight" style="animation-delay:.2s">Merci à tous<br />les champions !</h2>
+            <p class="mt-8 animate-pop font-display text-3xl font-extrabold text-lime" style="animation-delay:.5s">Rendez-vous en 2027 🏆</p>
+            <p class="mt-4 animate-pop text-lg text-white/50" style="animation-delay:.7s">TORONTO GAME — Festivités de fin d'année</p>
+          </template>
+        </div>
+      </transition>
+
+      <!-- zones de navigation -->
+      <button class="absolute left-0 top-0 z-20 h-full w-1/6 cursor-w-resize opacity-0 print:hidden" aria-label="précédent" @click.stop="prev" />
+      <button class="absolute right-0 top-0 z-20 h-full w-1/6 cursor-e-resize opacity-0 print:hidden" aria-label="suivant" @click.stop="next" />
+      <div class="relative z-10 flex items-center justify-center gap-2 pb-5 print:hidden">
+        <button class="rounded-full border border-white/20 px-5 py-2 text-sm font-bold transition hover:bg-white/10" @click.stop="prev">← Précédent</button>
+        <div class="flex gap-1.5">
+          <span v-for="(s, i) in slides" :key="i" :class="['h-2 rounded-full transition-all', i === current ? 'w-6 bg-lime' : 'w-2 bg-white/20 cursor-pointer']" @click.stop="current = i" />
+        </div>
+        <button class="rounded-full bg-lime px-5 py-2 text-sm font-extrabold text-forest transition hover:scale-105" @click.stop="next">Suivant →</button>
+      </div>
+    </template>
+  </div>
+</template>
+
+<script setup>
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import AnimatedNumber from '../../components/AnimatedNumber.vue'
+import ConfettiBurst from '../../components/ConfettiBurst.vue'
+import { api } from '../../api'
+
+const router = useRouter()
+const data = ref(null)
+const loading = ref(true)
+const error = ref('')
+const current = ref(0)
+const confettiKey = ref('')
+const barsReady = ref(false)
+const print = () => globalThis.window.print()
+
+const slides = computed(() => {
+  if (!data.value) return []
+  const list = [
+    { type: 'title' },
+    { type: 'stats' },
+    { type: 'perGame' },
+    { type: 'gladiators' }
+  ]
+  for (const g of data.value.outcomes) {
+    if (g.state === 'won') list.push({ type: 'game-won', game: g })
+    else if (g.state === 'finalists') list.push({ type: 'game-finalists', game: g })
+    else list.push({ type: 'game-pending', game: g })
+  }
+  list.push(
+    { type: 'invisibility' },
+    { type: 'football' },
+    { type: 'winners', printable: true },
+    { type: 'medalists', printable: true },
+    { type: 'closing' }
+  )
+  return list
+})
+
+const slide = computed(() => slides.value[current.value])
+const statCards = computed(() => data.value ? [
+  { label: 'Participants', value: data.value.totals.participants },
+  { label: 'Disciplines', value: data.value.totals.games },
+  { label: 'Rencontres jouées', value: data.value.totals.encounters },
+  { label: 'Multi-compétiteurs', value: data.value.totals.multiGame }
+] : [])
+const generatedLabel = computed(() => data.value ? new Date(data.value.generatedAt).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' }) : '')
+
+function barWidth(count) {
+  const max = Math.max(...data.value.perGame.map((g) => g.count), 1)
+  return barsReady.value ? `${Math.max(8, (count / max) * 100)}%` : '0%'
+}
+function next() { if (current.value < slides.value.length - 1) current.value++ }
+function prev() { if (current.value > 0) current.value-- }
+function exit() { router.push({ name: 'admin-dashboard' }) }
+
+function onSlideEnter() {
+  barsReady.value = false
+  requestAnimationFrame(() => requestAnimationFrame(() => { barsReady.value = true }))
+  // confettis sur le titre et les victoires
+  if (slide.value && (slide.value.type === 'title' || slide.value.type === 'game-won' || slide.value.type === 'closing')) {
+    confettiKey.value = `${current.value}-${Date.now()}`
+  } else confettiKey.value = ''
+}
+
+function onKey(e) {
+  if (['ArrowRight', 'ArrowDown', ' ', 'PageDown', 'Enter'].includes(e.key)) { e.preventDefault(); next() }
+  else if (['ArrowLeft', 'ArrowUp', 'PageDown-x', 'PageUp'].includes(e.key)) { e.preventDefault(); prev() }
+  else if (e.key === 'Escape') exit()
+  else if (e.key === 'Home') current.value = 0
+  else if (e.key === 'End') current.value = slides.value.length - 1
+}
+
+onMounted(async () => {
+  try {
+    data.value = await api.get('/admin/presentation')
+  } catch (err) {
+    error.value = err.message
+  } finally {
+    loading.value = false
+  }
+  globalThis.window.addEventListener('keydown', onKey)
+  // confettis d'ouverture
+  setTimeout(onSlideEnter, 100)
+})
+onBeforeUnmount(() => globalThis.window.removeEventListener('keydown', onKey))
+</script>
+
+<style scoped>
+.slide-fade-enter-active { transition: all .45s cubic-bezier(.22, 1, .36, 1); }
+.slide-fade-leave-active { transition: all .25s ease; }
+.slide-fade-enter-from { opacity: 0; transform: translateX(60px) scale(.97); }
+.slide-fade-leave-to { opacity: 0; transform: translateX(-40px) scale(.98); }
+
+@media print {
+  .print\:hidden { display: none !important; }
+  div[class*='fixed'] { position: static !important; background: white !important; color: black !important; }
+  .print-area { color: black !important; }
+  .print-area * { color: black !important; border-color: #ddd !important; }
+  .print-area table { font-size: 12pt; }
+  .print-area thead tr { background: #eee !important; }
+}
+</style>

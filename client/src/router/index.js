@@ -14,6 +14,7 @@ const routes = [
   { path: '/programme', name: 'schedule', component: () => import('../views/ScheduleView.vue') },
   { path: '/actualites', name: 'news', component: () => import('../views/NewsView.vue') },
   { path: '/admin/connexion', name: 'admin-login', component: () => import('../views/admin/AdminLogin.vue'), meta: { admin: true, bare: true } },
+  { path: '/admin/presentation', name: 'admin-presentation', component: () => import('../views/admin/AdminPresentation.vue'), meta: { admin: true, bare: true, requiresAuth: true } },
   {
     path: '/admin',
     component: () => import('../views/admin/AdminLayout.vue'),
