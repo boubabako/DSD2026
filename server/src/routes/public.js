@@ -939,7 +939,22 @@ export async function publicRoutes(app) {
               MIN(m.scheduled_at) FILTER (WHERE m.status IN ('scheduled', 'live') AND m.scheduled_at >= NOW()) AS next_at
        FROM matches m JOIN games g ON g.id = m.game_id WHERE g.draw_status = 'published' GROUP BY m.game_id`
     )
+    // les formats « tables » (ludo, 8 américain) ne génèrent pas de matchs : on compte leurs tables
+    const { rows: tableRows } = await pool.query(
+      `SELECT t.game_id, COUNT(*)::int AS total,
+              COUNT(*) FILTER (WHERE t.status = 'finished')::int AS finished,
+              MIN(t.scheduled_at) FILTER (WHERE t.status != 'finished' AND t.scheduled_at >= NOW()) AS next_at
+       FROM game_tables t JOIN games g ON g.id = t.game_id WHERE g.draw_status = 'published' GROUP BY t.game_id`
+    )
     const stats = new Map(rows.map((r) => [r.game_id, r]))
+    for (const tr of tableRows) {
+      const existing = stats.get(tr.game_id)
+      if (existing) {
+        existing.total += tr.total
+        existing.finished += tr.finished
+        if (!existing.next_at || (tr.next_at && tr.next_at < existing.next_at)) existing.next_at = tr.next_at
+      } else stats.set(tr.game_id, tr)
+    }
     return games.map((g) => ({ ...g, matches: g.published ? stats.get(g.id) || { total: 0, finished: 0, next_at: null } : null }))
   })
 
