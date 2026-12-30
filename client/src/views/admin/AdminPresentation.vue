@@ -117,12 +117,21 @@
             <p class="text-lg font-bold uppercase tracking-[0.3em] text-lime">{{ slide.game.name }}</p>
             <h2 class="mt-4 font-display text-5xl font-extrabold">LA FINALE</h2>
 
-            <!-- finale à 4 joueurs (tables : ludo, 8 américain) — carré 2×2 avec VS au centre -->
-            <div v-if="slide.game.finalists.length >= 3" class="relative mt-10 grid w-full max-w-3xl grid-cols-2 gap-5">
-              <div v-for="(f, i) in slide.game.finalists" :key="f.id" class="animate-pop rounded-3xl border-2 border-lime/30 bg-white/5 px-6 py-6 backdrop-blur" :style="{ animationDelay: `${0.15 + i * 0.18}s` }">
-                <p class="font-display text-2xl font-extrabold leading-snug">{{ f.name }}</p>
+            <!-- finale à 4 joueurs (tables : ludo, 8 américain) — 2 colonnes de joueurs, VS dans sa colonne centrale -->
+            <div v-if="slide.game.finalists.length >= 3" class="mt-10 grid w-full max-w-4xl grid-cols-[1fr_auto_1fr] items-stretch gap-x-4">
+              <div class="grid content-between gap-4">
+                <div v-for="(f, i) in slide.game.finalists.filter((_, x) => x % 2 === 0)" :key="f.id" class="animate-pop flex flex-1 flex-col justify-center rounded-3xl border-2 border-lime/30 bg-white/5 px-6 py-6 backdrop-blur" :style="{ animationDelay: `${0.15 + i * 0.18}s` }">
+                  <p class="font-display text-2xl font-extrabold leading-snug">{{ f.name }}</p>
+                </div>
               </div>
-              <span class="animate-pop absolute left-1/2 top-1/2 z-10 grid h-24 w-24 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-flame font-display text-3xl font-extrabold text-white shadow-2xl ring-4 ring-forest" style="animation-delay:.7s">VS</span>
+              <div class="flex items-center">
+                <span class="animate-pop grid h-20 w-20 place-items-center rounded-full bg-flame font-display text-2xl font-extrabold text-white shadow-2xl ring-4 ring-forest" style="animation-delay:.7s">VS</span>
+              </div>
+              <div class="grid content-between gap-4">
+                <div v-for="(f, i) in slide.game.finalists.filter((_, x) => x % 2 === 1)" :key="f.id" class="animate-pop flex flex-1 flex-col justify-center rounded-3xl border-2 border-lime/30 bg-white/5 px-6 py-6 backdrop-blur" :style="{ animationDelay: `${0.35 + i * 0.18}s` }">
+                  <p class="font-display text-2xl font-extrabold leading-snug">{{ f.name }}</p>
+                </div>
+              </div>
             </div>
 
             <!-- duel classique — VS entre les deux camps -->
