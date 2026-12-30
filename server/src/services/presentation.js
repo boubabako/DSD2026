@@ -13,13 +13,15 @@ async function gameOutcome(db, game) {
     if (!board?.final) return { state: 'pending', finalists: [], podium: null }
     const finalists = board.final.players.map((p) => ({ id: p.id, name: p.name }))
     if (board.final.status !== 'finished') return { state: 'finalists', finalists, podium: null }
+    // podium issu de la FINALE elle-même : le 3e est le rang 3 de la finale,
+    // pas le vainqueur de la petite finale (qui ne concerne que les éliminés des demi-finales)
     return {
       state: 'won',
       finalists,
       podium: {
         first: board.final.players.find((p) => p.rank === 1)?.name || null,
         second: board.final.players.find((p) => p.rank === 2)?.name || null,
-        third: board.third?.status === 'finished' ? board.third.players.find((p) => p.rank === 1)?.name || null : null
+        third: board.final.players.find((p) => p.rank === 3)?.name || null
       }
     }
   }
