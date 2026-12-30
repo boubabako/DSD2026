@@ -60,7 +60,7 @@ export async function teamRosters(db, { withContact = false } = {}) {
     for (const team of TEAMS) {
       const players = rows
         .filter((r) => r.sex === sex && r.team === team)
-        .map((r) => ({ id: r.id, name: `${r.first_name} ${r.last_name}`.trim(), ...(withContact ? { email: r.email, phone: r.phone, registeredAt: r.created_at } : {}) }))
+        .map((r) => ({ id: r.id, name: `${r.first_name} ${r.last_name}`.trim(), played: !!r.played, ...(withContact ? { email: r.email, phone: r.phone, registeredAt: r.created_at } : {}) }))
       rosters.push({ key: `${sex}-${team}`, sex, team, label: teamLabel(sex, team), count: players.length, players })
     }
   }
