@@ -173,6 +173,20 @@
             <p class="mt-8 animate-pop rounded-full border border-lime/30 bg-lime/10 px-8 py-3 text-lg font-bold" style="animation-delay:.6s">Merci à tous les invisibles généreux ! ✨</p>
           </template>
 
+          <!-- ═══ CHAMPIONS DPEX — TREICHVILLE ═══ -->
+          <template v-else-if="slide.type === 'dpex'">
+            <p class="animate-pop text-6xl">🏆</p>
+            <h2 class="mt-4 animate-pop font-display text-4xl font-extrabold text-lime sm:text-5xl" style="animation-delay:.15s">Nos champions DPEX</h2>
+            <p class="mt-3 animate-pop text-lg font-bold uppercase tracking-[0.3em] text-flame" style="animation-delay:.3s">Site de Treichville — récompense des premiers</p>
+            <div class="mt-8 grid w-full max-w-5xl gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div v-for="(w, i) in DPEX_WINNERS" :key="w.game" class="animate-pop rounded-3xl border-2 border-lime/30 bg-white/5 px-5 py-4 backdrop-blur" :style="{ animationDelay: `${0.3 + i * 0.12}s` }">
+                <p class="text-xs font-bold uppercase tracking-widest text-white/50">{{ w.game }}</p>
+                <p class="mt-1 font-display text-2xl font-extrabold text-lime">{{ w.name }}</p>
+              </div>
+            </div>
+            <p class="mt-8 animate-pop text-lg font-semibold text-white/70" style="animation-delay:1.5s">👏 Félicitations à nos vainqueurs — seuls les premiers sont récompensés ! 👏</p>
+          </template>
+
           <!-- ═══ FOOTBALL DSD/DPEX ═══ -->
           <template v-else-if="slide.type === 'football'">
             <p class="text-6xl animate-wiggle">⚽</p>
@@ -258,6 +272,19 @@ import ConfettiBurst from '../../components/ConfettiBurst.vue'
 import { api } from '../../api'
 
 const router = useRouter()
+// champions DPEX du site de Treichville — récompenses internes des premiers
+// (liste établie par l'organisation, indépendante des résultats saisis sur la plateforme)
+const DPEX_WINNERS = [
+  { game: 'Babifoot', name: 'Mme KASSI' },
+  { game: 'NFS / Blur / Crash', name: 'ALLA' },
+  { game: 'Tekken', name: 'Christian' },
+  { game: 'Ludo', name: 'Mme KASSI' },
+  { game: 'Awalé', name: 'ADOLPHE' },
+  { game: 'Scrabble', name: 'ADOLPHE' },
+  { game: '8 Américain', name: 'GUILLAUME' },
+  { game: 'Jeu de dames', name: 'SYLVAIN' },
+  { game: 'PES', name: 'CARL' }
+]
 const data = ref(null)
 const loading = ref(true)
 const error = ref('')
@@ -282,6 +309,7 @@ const slides = computed(() => {
   }
   list.push(
     { type: 'invisibility' },
+    { type: 'dpex' },
     { type: 'football' },
     { type: 'winners', printable: true },
     { type: 'medalists', printable: true },
@@ -311,7 +339,7 @@ function onSlideEnter() {
   barsReady.value = false
   requestAnimationFrame(() => requestAnimationFrame(() => { barsReady.value = true }))
   // confettis sur le titre et les victoires
-  if (slide.value && (slide.value.type === 'title' || slide.value.type === 'game-won' || slide.value.type === 'closing')) {
+  if (slide.value && (slide.value.type === 'title' || slide.value.type === 'game-won' || slide.value.type === 'dpex' || slide.value.type === 'closing')) {
     confettiKey.value = `${current.value}-${Date.now()}`
   } else confettiKey.value = ''
 }
