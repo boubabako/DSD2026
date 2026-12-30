@@ -225,9 +225,12 @@
           <!-- ═══ CLÔTURE ═══ -->
           <template v-else-if="slide.type === 'closing'">
             <p class="animate-pop text-7xl">🎉</p>
-            <h2 class="mt-6 animate-pop font-display text-[clamp(2.5rem,7vw,6rem)] font-extrabold leading-tight" style="animation-delay:.2s">Merci à tous<br />les champions !</h2>
-            <p class="mt-8 animate-pop font-display text-3xl font-extrabold text-lime" style="animation-delay:.5s">Rendez-vous en 2027 🏆</p>
-            <p class="mt-4 animate-pop text-lg text-white/50" style="animation-delay:.7s">TORONTO GAME — Festivités de fin d'année</p>
+            <h2 class="mt-6 animate-pop font-display text-[clamp(2rem,6vw,5rem)] font-extrabold uppercase leading-tight" style="animation-delay:.2s">Merci à tous pour votre<br />participation et votre implication</h2>
+            <p class="mt-10 max-w-3xl animate-pop text-2xl font-semibold leading-relaxed text-lime" style="animation-delay:.5s">
+              Merci à nos responsables pour ce moment de jeux<br />et pour la fête de ce jour — <span class="text-flame">30 décembre 2026</span>
+            </p>
+            <p class="mt-10 animate-pop font-display text-3xl font-extrabold text-white" style="animation-delay:.8s">Rendez-vous en 2027 🏆</p>
+            <p class="mt-4 animate-pop text-lg text-white/50" style="animation-delay:1s">TORONTO GAME — Festivités de fin d'année</p>
           </template>
           </div>
         </div>
