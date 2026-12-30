@@ -36,14 +36,37 @@ async function gameOutcome(db, game) {
   }
   if (!final) return { state: 'pending', finalists: [], podium: null }
 
+  // composition des équipes du jeu : indexée par CHAQUE membre (pas seulement le
+  // capitaine — les équipes auto-formées n'ont pas toujours de capitaine renseigné)
+  const teamByMember = new Map()
+  if (game.game_mode && game.game_mode !== 'solo') {
+    const { rows: teamRows } = await db.query(
+      `SELECT t.id, t.name AS team_name, tm.participant_id, tm.role,
+              TRIM(p.first_name || ' ' || p.last_name) AS member_name
+       FROM teams t JOIN team_members tm ON tm.team_id = t.id
+       JOIN participants p ON p.id = tm.participant_id
+       WHERE t.game_id = $1 ORDER BY t.id, tm.added_at`,
+      [game.id]
+    )
+    const teams = new Map()
+    for (const r of teamRows) {
+      if (!teams.has(r.id)) teams.set(r.id, { name: r.team_name, members: [] })
+      teams.get(r.id).members.push({ id: r.participant_id, name: r.member_name, role: r.role })
+    }
+    for (const r of teamRows) teamByMember.set(r.participant_id, teams.get(r.id))
+  }
+
   // finalistes avec composition d'équipe pour les jeux en duo/équipes :
   // le capitaine représente l'équipe, mais on affiche tous les membres
   const side = (n) => {
     const id = n === 1 ? final.participant1_id : final.participant2_id
     if (!id) return null
-    const team = n === 1 ? final.team1 : final.team2
+    const team = teamByMember.get(id) || (n === 1 ? final.team1 : final.team2)
     const name = n === 1 ? final.participant1_name : final.participant2_name
-    return { id, name: name || 'À déterminer', members: team?.members?.length ? team.members.map((m) => ({ id: m.id, name: m.name })) : null }
+    const members = team?.members?.length
+      ? team.members.map((m) => ({ id: m.id, name: m.name, captain: m.id === id || m.role === 'captain' || m.role === 'host' }))
+      : null
+    return { id, name: name || 'À déterminer', members }
   }
   const finalists = [side(1), side(2)].filter(Boolean)
   if (final.status !== 'finished' || !final.winner_id) return { state: 'finalists', finalists, podium: null }
@@ -59,7 +82,7 @@ async function gameOutcome(db, game) {
 
 export async function buildPresentation(db = pool) {
   const { rows: games } = await db.query(
-    `SELECT g.id, g.slug, g.name, g.icon, g.format, COUNT(rg.registration_id)::int AS participant_count
+    `SELECT g.id, g.slug, g.name, g.icon, g.format, g.game_mode, COUNT(rg.registration_id)::int AS participant_count
      FROM games g LEFT JOIN registration_games rg ON rg.game_id = g.id
      WHERE g.active GROUP BY g.id ORDER BY g.sort_order, g.name`
   )
@@ -90,10 +113,11 @@ export async function buildPresentation(db = pool) {
        SELECT r.participant_id FROM registration_games rg JOIN registrations r ON r.id = rg.registration_id
        GROUP BY r.participant_id HAVING COUNT(*) >= 2) x`
   )
-  const { rows: [maxGames] } = await db.query(
-    `SELECT COUNT(*)::int AS n, TRIM(p.first_name || ' ' || p.last_name) AS name
+  // participants inscrits à au moins 5 jeux — les plus polyvalents de l'édition
+  const { rows: polyvalents } = await db.query(
+    `SELECT COUNT(*)::int AS count, TRIM(p.first_name || ' ' || p.last_name) AS name, p.id
      FROM registration_games rg JOIN registrations r ON r.id = rg.registration_id JOIN participants p ON p.id = r.participant_id
-     GROUP BY p.id, p.first_name, p.last_name ORDER BY n DESC LIMIT 1`
+     GROUP BY p.id, p.first_name, p.last_name HAVING COUNT(*) >= 5 ORDER BY count DESC, name`
   )
 
   // totaux
@@ -108,10 +132,11 @@ export async function buildPresentation(db = pool) {
   const { rows: [late] } = await db.query('SELECT COUNT(*)::int AS n FROM invisibility_late_members').catch(() => [{ n: 0 }])
 
   // médaillés DSD/DPEX : tous les joueurs inscrits (match mixte, médaille pour chacun)
+  // — ceux qui ont réellement joué (marqués par l'admin) sont mis en avant
   const { rows: footballers } = await db.query(
-    `SELECT TRIM(p.first_name || ' ' || p.last_name) AS name, fr.team, fr.sex
+    `SELECT TRIM(p.first_name || ' ' || p.last_name) AS name, fr.team, fr.sex, fr.played
      FROM football_registrations fr JOIN participants p ON p.id = fr.participant_id
-     ORDER BY fr.team, fr.sex, name`
+     ORDER BY fr.played DESC, fr.team, fr.sex, name`
   ).catch(() => ({ rows: [] }))
 
   return {
@@ -121,9 +146,9 @@ export async function buildPresentation(db = pool) {
       encounters: played.encounters || 0,
       games: games.length,
       multiGame: multi.count,
-      maxGames: maxGames ? { name: maxGames.name, count: maxGames.n } : null,
       invisibility: inv.n + (late?.n || 0)
     },
+    polyvalents,
     perGame: outcomes.map((o) => ({ name: o.name, icon: o.icon, count: o.participant_count })).sort((a, b) => b.count - a.count),
     outcomes,
     multiFinalists,

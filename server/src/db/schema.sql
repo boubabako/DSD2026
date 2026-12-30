@@ -352,6 +352,8 @@ CREATE TABLE IF NOT EXISTS football_registrations (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE football_registrations ADD COLUMN IF NOT EXISTS played BOOLEAN NOT NULL DEFAULT FALSE;
+
 -- Les deux rencontres (hommes / femmes) : date, lieu, scores
 CREATE TABLE IF NOT EXISTS football_matches (
   id SERIAL PRIMARY KEY,

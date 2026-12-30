@@ -301,6 +301,17 @@ export async function adminExtrasRoutes(app, { actor }) {
     return { matches: await footballMatches(pool) }
   })
 
+  // marquer les joueurs qui ont reellement participe au match mixte (medailles)
+  app.put('/football/players/:id/played', async (request) => {
+    await tx(async (db) => {
+      const played = !!request.body?.played
+      const { rowCount } = await db.query('UPDATE football_registrations SET played = $1, updated_at = NOW() WHERE participant_id = $2', [played, Number(request.params.id)])
+      if (!rowCount) throw new HttpError(404, 'Joueur introuvable')
+      await audit(actor(request), 'football.played', 'participant', Number(request.params.id), { played }, db)
+    })
+    return { ok: true }
+  })
+
   app.get('/football/export', async (request, reply) => {
     const buffer = await exportRosters(pool)
     await audit(actor(request), 'football.export')

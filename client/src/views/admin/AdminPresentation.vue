@@ -47,9 +47,19 @@
                 <p class="mt-1 text-sm font-bold uppercase tracking-widest text-white/60">{{ s.label }}</p>
               </div>
             </div>
-            <p v-if="data.totals.maxGames" class="mt-10 animate-pop rounded-full border border-flame/40 bg-flame/10 px-8 py-3 text-lg font-bold" style="animation-delay:1.2s">
-              🦾 Record de polyvalence : <span class="text-flame">{{ data.totals.maxGames.name }}</span> — inscrit à {{ data.totals.maxGames.count }} jeux !
-            </p>
+          </template>
+
+          <!-- ═══ POLYVALENTS 5+ JEUX ═══ -->
+          <template v-else-if="slide.type === 'polyvalents'">
+            <h2 class="font-display text-4xl font-extrabold text-lime sm:text-5xl">🦾 Les plus polyvalents</h2>
+            <p class="mt-4 max-w-2xl text-lg text-white/70">Ils se sont inscrits à <strong class="text-lime">au moins 5 jeux</strong> — un engagement exceptionnel !</p>
+            <div v-if="data.polyvalents?.length" class="mt-10 grid w-full max-w-4xl gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div v-for="(p, i) in data.polyvalents" :key="p.id" class="animate-pop flex items-center justify-between gap-3 rounded-3xl border-2 border-lime/30 bg-white/5 px-5 py-4 backdrop-blur" :style="{ animationDelay: `${i * 0.12}s` }">
+                <p class="min-w-0 truncate font-display text-xl font-extrabold">{{ p.name }}</p>
+                <span class="shrink-0 rounded-full bg-lime px-3 py-1 font-display text-lg font-extrabold text-forest">{{ p.count }}</span>
+              </div>
+            </div>
+            <p v-else class="mt-10 animate-pop text-xl text-white/60">Aucun participant inscrit à 5 jeux ou plus.</p>
           </template>
 
           <!-- ═══ PARTICIPATION PAR JEU ═══ -->
@@ -106,17 +116,31 @@
           <template v-else-if="slide.type === 'game-finalists'">
             <p class="text-lg font-bold uppercase tracking-[0.3em] text-lime">{{ slide.game.name }}</p>
             <h2 class="mt-4 font-display text-5xl font-extrabold">LA FINALE</h2>
-            <div class="mt-10 grid w-full max-w-5xl grid-cols-1 items-center gap-6 sm:grid-cols-[1fr_auto_1fr]">
+
+            <!-- finale à 4 joueurs (tables : ludo, 8 américain) — carré 2×2 avec VS au centre -->
+            <div v-if="slide.game.finalists.length >= 3" class="relative mt-10 grid w-full max-w-3xl grid-cols-2 gap-5">
+              <div v-for="(f, i) in slide.game.finalists" :key="f.id" class="animate-pop rounded-3xl border-2 border-lime/30 bg-white/5 px-6 py-6 backdrop-blur" :style="{ animationDelay: `${0.15 + i * 0.18}s` }">
+                <p class="font-display text-2xl font-extrabold leading-snug">{{ f.name }}</p>
+              </div>
+              <span class="animate-pop absolute left-1/2 top-1/2 z-10 grid h-24 w-24 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-flame font-display text-3xl font-extrabold text-white shadow-2xl ring-4 ring-forest" style="animation-delay:.7s">VS</span>
+            </div>
+
+            <!-- duel classique — VS entre les deux camps -->
+            <div v-else class="mt-10 grid w-full max-w-5xl grid-cols-1 items-center gap-6 sm:grid-cols-[1fr_auto_1fr]">
               <div v-if="slide.game.finalists[0]" class="animate-pop rounded-3xl border-2 border-lime/30 bg-white/5 px-8 py-8 backdrop-blur" style="animation-delay:.2s">
                 <template v-if="slide.game.finalists[0].members">
-                  <p v-for="m in slide.game.finalists[0].members" :key="m.id" class="font-display text-2xl font-extrabold leading-snug">{{ m.name }}</p>
+                  <p v-for="m in slide.game.finalists[0].members" :key="m.id" :class="m.captain ? 'font-display text-3xl font-extrabold leading-snug' : 'mt-1.5 text-lg font-semibold text-white/60'">
+                    {{ m.name }} <span v-if="m.captain && slide.game.finalists[0].members.length > 1" class="ml-1 align-middle text-xs font-bold uppercase tracking-wider text-lime">· capitaine</span>
+                  </p>
                 </template>
                 <p v-else class="font-display text-3xl font-extrabold">{{ slide.game.finalists[0].name }}</p>
               </div>
               <span v-if="slide.game.finalists.length >= 2" class="animate-pop font-display text-6xl font-extrabold text-flame" style="animation-delay:.5s">VS</span>
               <div v-if="slide.game.finalists[1]" class="animate-pop rounded-3xl border-2 border-lime/30 bg-white/5 px-8 py-8 backdrop-blur" style="animation-delay:.5s">
                 <template v-if="slide.game.finalists[1].members">
-                  <p v-for="m in slide.game.finalists[1].members" :key="m.id" class="font-display text-2xl font-extrabold leading-snug">{{ m.name }}</p>
+                  <p v-for="m in slide.game.finalists[1].members" :key="m.id" :class="m.captain ? 'font-display text-3xl font-extrabold leading-snug' : 'mt-1.5 text-lg font-semibold text-white/60'">
+                    {{ m.name }} <span v-if="m.captain && slide.game.finalists[1].members.length > 1" class="ml-1 align-middle text-xs font-bold uppercase tracking-wider text-lime">· capitaine</span>
+                  </p>
                 </template>
                 <p v-else class="font-display text-3xl font-extrabold">{{ slide.game.finalists[1].name }}</p>
               </div>
@@ -179,11 +203,12 @@
               <h2 class="font-display text-4xl font-extrabold text-lime print:text-black">🎖 Les médaillés DSD ⚡ DPEX</h2>
               <p class="mt-3 text-white/60 print:text-black/70">Chaque joueur et joueuse du match mixte reçoit une médaille — le trophée reste à Toronto, dédié au DGA.</p>
               <div class="mt-8 columns-2 gap-8 text-left text-lg sm:columns-3">
-                <p v-for="f in data.footballers" :key="f.name + f.team" class="break-inside-avoid border-b border-white/10 py-1.5 font-semibold">
-                  {{ f.name }} <span class="ml-1 text-xs font-bold text-white/40">{{ f.team }}{{ f.sex === 'F' ? ' · F' : '' }}</span>
+                <p v-for="f in data.footballers" :key="f.name + f.team" :class="['break-inside-avoid border-b py-1.5', f.played ? 'border-lime/40 font-extrabold text-lime print:font-extrabold' : 'border-white/10 font-semibold text-white/60 print:text-black/50']">
+                  {{ f.played ? '🎖 ' : '' }}{{ f.name }} <span class="ml-1 text-xs font-bold opacity-60">{{ f.team }}{{ f.sex === 'F' ? ' · F' : '' }}</span>
                 </p>
                 <p v-if="!data.footballers.length" class="text-white/50">Liste à compléter — inscriptions football en cours.</p>
               </div>
+              <p class="mt-4 text-sm font-semibold text-lime print:text-black">🎖 = a réellement joué le match mixte — médaille assurée</p>
               <p class="mt-4 text-sm text-white/40 print:text-black/60">Festivités TORONTO GAME 2026 — Match de l'amitié DSD ⚡ DPEX</p>
             </div>
           </template>
@@ -235,6 +260,7 @@ const slides = computed(() => {
     { type: 'title' },
     { type: 'stats' },
     { type: 'perGame' },
+    { type: 'polyvalents' },
     { type: 'gladiators' }
   ]
   for (const g of data.value.outcomes) {

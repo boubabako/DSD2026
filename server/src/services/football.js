@@ -50,7 +50,7 @@ export async function leaveFootball(db, participantId) {
 // Les quatre équipes avec leurs effectifs — noms uniquement (jamais d'e-mail ni de téléphone)
 export async function teamRosters(db, { withContact = false } = {}) {
   const { rows } = await db.query(
-    `SELECT fr.participant_id AS id, fr.team, fr.sex, p.first_name, p.last_name,
+    `SELECT fr.participant_id AS id, fr.team, fr.sex, fr.played, p.first_name, p.last_name,
             ${withContact ? 'p.email, p.phone,' : ''} fr.created_at
      FROM football_registrations fr JOIN participants p ON p.id = fr.participant_id
      ORDER BY p.last_name, p.first_name`

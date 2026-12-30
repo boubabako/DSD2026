@@ -58,10 +58,13 @@
           <h3 class="font-display font-extrabold">{{ r.label }} <span class="text-flame">({{ r.count }})</span></h3>
           <div class="mt-3 max-h-80 overflow-auto scrollbar-thin">
             <table class="table-x min-w-[430px] text-sm">
-              <thead><tr><th>{{ r.sex === 'F' ? 'Joueuse' : 'Joueur' }}</th><th>E-mail</th><th>Téléphone</th><th></th></tr></thead>
+              <thead><tr><th title="Cochez ceux qui ont réellement joué le match mixte — ils seront mis en avant sur la liste des médaillés">🎖 A joué</th><th>{{ r.sex === 'F' ? 'Joueuse' : 'Joueur' }}</th><th>E-mail</th><th>Téléphone</th><th></th></tr></thead>
               <tbody>
-                <tr v-for="p in r.players" :key="p.id">
-                  <td class="!py-1.5 font-semibold">{{ p.name }}</td>
+                <tr v-for="p in r.players" :key="p.id" :class="p.played ? 'bg-lime/15' : ''">
+                  <td class="!py-1.5 text-center">
+                    <input type="checkbox" class="h-4 w-4 cursor-pointer accent-[#003B20]" :checked="p.played" :disabled="busyPlayed === p.id" @change="togglePlayed(p)" />
+                  </td>
+                  <td class="!py-1.5 font-semibold">{{ p.name }} <span v-if="p.played" class="chip bg-lime px-1.5 py-0.5 text-[9px] font-bold text-forest">🎖</span></td>
                   <td class="!py-1.5 text-xs">{{ p.email }}</td>
                   <td class="!py-1.5 text-xs">{{ p.phone || '—' }}</td>
                   <td class="!py-1.5 text-right">
@@ -129,7 +132,21 @@ const busy = ref(false)
 const data = ref(null)
 const editMatches = ref([])
 const moving = ref(null)
+const busyPlayed = ref(null)
 const moveForm = reactive({ team: 'DSD', sex: 'H' })
+
+async function togglePlayed(p) {
+  busyPlayed.value = p.id
+  try {
+    await api.put(`/admin/football/players/${p.id}/played`, { played: !p.played })
+    p.played = !p.played
+    toast(p.played ? `${p.name} marqué comme ayant joué 🎖` : `${p.name} retiré des médaillés mis en avant`)
+  } catch (err) {
+    toast(err.message, 'error')
+  } finally {
+    busyPlayed.value = null
+  }
+}
 
 const toInputDate = (iso) => (iso ? new Date(iso).toISOString().slice(0, 16) : '')
 
