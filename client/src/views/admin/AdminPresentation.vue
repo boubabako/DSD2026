@@ -26,7 +26,8 @@
 
       <!-- diapo courante -->
       <transition name="slide-fade" mode="out-in" @after-enter="onSlideEnter">
-        <div :key="current" class="relative z-10 flex flex-1 flex-col items-center justify-center overflow-y-auto px-8 pb-16 text-center" @click="next">
+        <div :key="current" class="relative z-10 flex-1 overflow-y-auto px-8 pb-16 text-center" @click="next">
+          <div class="mx-auto flex min-h-full w-full flex-col items-center justify-center py-4">
 
           <!-- ═══ TITRE ═══ -->
           <template v-if="slide.type === 'title'">
@@ -105,11 +106,20 @@
           <template v-else-if="slide.type === 'game-finalists'">
             <p class="text-lg font-bold uppercase tracking-[0.3em] text-lime">{{ slide.game.name }}</p>
             <h2 class="mt-4 font-display text-5xl font-extrabold">LA FINALE</h2>
-            <div class="mt-10 flex flex-wrap items-center justify-center gap-6">
-              <div v-for="(f, i) in slide.game.finalists" :key="f.id" class="animate-pop rounded-3xl border-2 border-lime/30 bg-white/5 px-10 py-8 backdrop-blur" :style="{ animationDelay: `${0.2 + i * 0.3}s` }">
-                <p class="font-display text-3xl font-extrabold">{{ f.name || 'À déterminer' }}</p>
+            <div class="mt-10 grid w-full max-w-5xl grid-cols-1 items-center gap-6 sm:grid-cols-[1fr_auto_1fr]">
+              <div v-if="slide.game.finalists[0]" class="animate-pop rounded-3xl border-2 border-lime/30 bg-white/5 px-8 py-8 backdrop-blur" style="animation-delay:.2s">
+                <template v-if="slide.game.finalists[0].members">
+                  <p v-for="m in slide.game.finalists[0].members" :key="m.id" class="font-display text-2xl font-extrabold leading-snug">{{ m.name }}</p>
+                </template>
+                <p v-else class="font-display text-3xl font-extrabold">{{ slide.game.finalists[0].name }}</p>
               </div>
-              <span v-if="slide.game.finalists.length >= 2" class="order-first w-full animate-pop font-display text-5xl font-extrabold text-flame sm:order-none sm:w-auto" style="animation-delay:.5s">VS</span>
+              <span v-if="slide.game.finalists.length >= 2" class="animate-pop font-display text-6xl font-extrabold text-flame" style="animation-delay:.5s">VS</span>
+              <div v-if="slide.game.finalists[1]" class="animate-pop rounded-3xl border-2 border-lime/30 bg-white/5 px-8 py-8 backdrop-blur" style="animation-delay:.5s">
+                <template v-if="slide.game.finalists[1].members">
+                  <p v-for="m in slide.game.finalists[1].members" :key="m.id" class="font-display text-2xl font-extrabold leading-snug">{{ m.name }}</p>
+                </template>
+                <p v-else class="font-display text-3xl font-extrabold">{{ slide.game.finalists[1].name }}</p>
+              </div>
             </div>
             <p class="mt-10 animate-pop text-xl font-semibold text-white/60" style="animation-delay:.8s">🏁 Finale à venir — que le meilleur gagne !</p>
           </template>
@@ -135,7 +145,7 @@
             <p class="text-6xl animate-wiggle">⚽</p>
             <h2 class="mt-4 font-display text-4xl font-extrabold text-lime sm:text-5xl">DSD ⚡ DPEX — le match de l'amitié</h2>
             <div class="mt-8 max-w-3xl space-y-4 text-lg leading-relaxed text-white/80">
-              <p class="animate-pop" style="animation-delay:.2s">Faute de joueurs suffisants, filles et garçons ont été <strong class="text-lime">mélangés dans un même match</strong> — un moment de sport et de fraternité inoubliable.</p>
+              <p class="animate-pop" style="animation-delay:.2s">Faute de joueurs suffisants, hommes et femmes ont été <strong class="text-lime">mélangés dans un même match</strong> — un moment de sport et de fraternité inoubliable.</p>
               <p class="animate-pop" style="animation-delay:.5s">🎖 <strong>Chaque joueur et joueuse recevra une médaille.</strong></p>
               <p class="animate-pop" style="animation-delay:.8s">🏆 Le trophée reste à Toronto, <strong class="text-flame">dédié au DGA</strong> — une revanche sera reprogrammée pour déterminer qui repartira avec !</p>
             </div>
@@ -185,6 +195,7 @@
             <p class="mt-8 animate-pop font-display text-3xl font-extrabold text-lime" style="animation-delay:.5s">Rendez-vous en 2027 🏆</p>
             <p class="mt-4 animate-pop text-lg text-white/50" style="animation-delay:.7s">TORONTO GAME — Festivités de fin d'année</p>
           </template>
+          </div>
         </div>
       </transition>
 
